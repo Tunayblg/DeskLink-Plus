@@ -1,0 +1,129 @@
+package agents
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func envFile(t *testing.T, key string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), ".env")
+	if err := os.WriteFile(p, []byte("OTHER=1\n"+keyName+"="+key+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestCleanText(t *testing.T) {
+	if got := CleanText("  a\x00b\nc\t d  "); got != "a b c  d" {
+		t.Fatalf("got %q", got)
+	}
+	if got := CleanText(strings.Repeat("x", MaxText+500)); len([]rune(got)) != MaxText {
+		t.Fatalf("not capped: %d", len([]rune(got)))
+	}
+	if CleanText(" \n\t ") != "" {
+		t.Fatal("blank text must be empty")
+	}
+}
+
+func TestNewRefusesRemoteURL(t *testing.T) {
+	env := envFile(t, "k")
+	for _, u := range []string{"http://192.168.1.5:8797", "http://example.com", "https://127.0.0.1:1", "ftp://localhost"} {
+		if _, err := New(Config{Enabled: true, URL: u, EnvFile: env}); err == nil {
+			t.Fatalf("%s must be refused", u)
+		}
+	}
+	if _, err := New(Config{Enabled: true, URL: "http://127.0.0.1:8797", EnvFile: env}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLoadMissingOrDisabled(t *testing.T) {
+	dir := t.TempDir()
+	if c, err := Load(dir); c != nil || err != nil {
+		t.Fatalf("missing file: %v %v", c, err)
+	}
+	os.WriteFile(filepath.Join(dir, "agents.json"), []byte(`{"enabled":false}`), 0o600)
+	if c, err := Load(dir); c != nil || err != nil {
+		t.Fatalf("disabled: %v %v", c, err)
+	}
+}
+
+func TestKeyNotInConfigAndSentAsHeader(t *testing.T) {
+	var gotKey, gotPath string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotKey, gotPath = r.Header.Get(keyHeader), r.URL.Path
+		w.Write([]byte(`{"ajanlar":[]}`))
+	}))
+	defer srv.Close()
+	c, err := New(Config{Enabled: true, URL: srv.URL, EnvFile: envFile(t, "secret-key")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Overview(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if gotKey != "secret-key" || gotPath != "/api/ajanlar" {
+		t.Fatalf("key=%q path=%q", gotKey, gotPath)
+	}
+}
+
+func TestSendAndReply(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/komut":
+			w.WriteHeader(http.StatusAccepted)
+			w.Write([]byte(`{"id":"abc"}`))
+		case "/api/yanit":
+			w.Write([]byte(`{"mesajlar":["merhaba"],"bitti":true}`))
+		}
+	}))
+	defer srv.Close()
+	c, _ := New(Config{Enabled: true, URL: srv.URL, EnvFile: envFile(t, "k")})
+	id, err := c.Send(context.Background(), "/maliyet")
+	if err != nil || id != "abc" {
+		t.Fatalf("send: %q %v", id, err)
+	}
+	r, err := c.Reply(context.Background(), id)
+	if err != nil || !r.Done || len(r.Messages) != 1 {
+		t.Fatalf("reply: %+v %v", r, err)
+	}
+	if _, err := c.Reply(context.Background(), "../x"); err == nil {
+		t.Fatal("a path in the id must be refused")
+	}
+	if _, err := c.Send(context.Background(), " \n "); err == nil {
+		t.Fatal("blank command must be refused")
+	}
+}
+
+func TestRetriesOnceWithFreshKey(t *testing.T) {
+	env := envFile(t, "old")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get(keyHeader) != "new" {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		w.Write([]byte(`[]`))
+	}))
+	defer srv.Close()
+	c, _ := New(Config{Enabled: true, URL: srv.URL, EnvFile: env})
+	os.WriteFile(env, []byte(keyName+"=new\n"), 0o600)
+	if _, err := c.Events(context.Background(), 5); err != nil {
+		t.Fatalf("should recover with the new key: %v", err)
+	}
+}
+
+func TestSnapshotOfflineIsNotOK(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	url := srv.URL
+	srv.Close() // nothing listens any more
+	c, _ := New(Config{Enabled: true, URL: url, EnvFile: envFile(t, "k")})
+	if c.Snapshot(context.Background()).OK {
+		t.Fatal("an unreachable company must not be reported as OK")
+	}
+}

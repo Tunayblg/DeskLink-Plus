@@ -1,0 +1,5 @@
+{
+  "enabled": true,
+  "url": "http://127.0.0.1:8797",
+  "env_file": "C:\path\to\agent-company\.env"
+}

@@ -1,0 +1,20 @@
+/dist/
+*.exe
+# Per-user runtime files
+config.json
+config.*.json
+devices.json
+plan.json
+plan.json.tmp
+devices.json.tmp
+*.log
+
+# Android build output
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.apk
+
+# Agent company bridge (contains a local path)
+agents.json
