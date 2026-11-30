@@ -33,3 +33,18 @@ exactly like the original.
   to the agents; remove the phone in the dashboard and its token stops working at once.
 - The dashboard's content security policy allows scripts and styles from the dashboard's own origin (`'self'`) so the
   shared drawing code (`agents.js`) can load; inline scripts still need the per-request nonce.
+
+## The API your agent setup must speak
+
+DeskLink Plus only needs a local HTTP API (loopback address, e.g. `http://127.0.0.1:8797`). Every request carries the header
+`X-Ofis-Anahtar: <key>`; the key is read from the `OFIS_API_ANAHTARI` line of the file named by `env_file`. Field names are in Turkish
+because the reference implementation is.
+
+| Request | Answer |
+|---|---|
+| `GET /api/ajanlar` | `{"ofisler":[{"id","ad"}], "ajanlar":[{"id","ad","ofis","model","aciklama","hazir","durum","son","durum_ts","bugun":{"kosu","girdi","cikti","maliyet_usd"},"sinir_usd"}], "toplam":{"harcanan_usd","sinir_usd"}, "tarama_acik", "paylasim_modu", "kuyruk"}`. `durum` is `calisiyor` (working) or `uyuyor` (asleep); `son` may be `hata` or `limit`; `hazir` false draws the agent greyed out. |
+| `GET /api/olaylar?son=N` | a list of events `{"zaman","ts","tur","ajan","model","sure_sn","maliyet_usd","kaynak"}`; `tur` is `basladi`, `bitti`, `hata`, `limit` or `komut`. Metadata only. |
+| `POST /api/komut` with `{"metin": "..."}` | `202 {"id": "..."}` |
+| `GET /api/yanit?id=...` | `{"mesajlar":["..."], "bitti": true}` |
+
+Answer `403` to a missing or wrong key. If the API is not running, the Agents screen shows "offline".

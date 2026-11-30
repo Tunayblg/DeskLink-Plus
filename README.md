@@ -1,23 +1,54 @@
 <div align="center">
 
-<img src="web/static/icon-180.png" width="84" alt="DeskLink icon">
+<img src="web/static/icon-180.png" width="84" alt="DeskLink Plus icon">
 
-# DeskLink
+# DeskLink Plus
 
-> **DeskLink Plus** is DeskLink with an optional **Agents** tab: a 2D isometric office on the phone and on the PC
-> dashboard that shows your agent company at work and lets you send it commands. It stays off until you add
-> `agents.json`; see [docs/AGENTS.md](docs/AGENTS.md). Everything below is the original DeskLink.
-
-
-**Your spare phone. Your PC's new control center.**
+**An extended edition of [DeskLink](https://github.com/Tunayblg/DeskLink) with an Agents tab: watch your AI agents work in a small isometric office, on your PC and on your phone.**
 
 [![CI](https://github.com/Tunayblg/DeskLink-Plus/actions/workflows/ci.yml/badge.svg)](https://github.com/Tunayblg/DeskLink-Plus/actions/workflows/ci.yml)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4)
-[![Download](https://img.shields.io/github/v/release/Tunayblg/DeskLink-Plus?label=download&color=38bdf8)](https://github.com/Tunayblg/DeskLink-Plus/releases/latest)
+![Based on](https://img.shields.io/badge/based%20on-DeskLink%202.0.0-38bdf8)
+![License](https://img.shields.io/badge/license-MIT-green)
 
-<img src="docs/images/hero.png" alt="DeskLink on a phone" width="100%">
+<img src="docs/images/agents-office.jpg" alt="The Agents tab: three rooms with agents at their desks" width="80%">
 
 </div>
+
+## DeskLink Plus is a different project from DeskLink
+
+DeskLink Plus is **not** the same program as [DeskLink](https://github.com/Tunayblg/DeskLink). It is a separate repository, built from a
+snapshot of DeskLink 2.0.0, that adds one optional feature on top. The two have separate code, issues and releases.
+
+| | [DeskLink](https://github.com/Tunayblg/DeskLink) | **DeskLink Plus** (this repo) |
+|---|---|---|
+| Phone as a control deck: media, games, mixer, brightness, trackpad, clock | yes | yes, unchanged |
+| Developer mode, plan, sleep timer, Android app | yes | yes, unchanged |
+| **Agents tab:** an isometric office that shows your AI agents at work, today's spending and a live activity feed | no | **yes (optional)** |
+| **Command box** on the phone and on the PC dashboard that sends short text commands to your agents | no | **yes (optional)** |
+| **Agents page** in the PC dashboard | no | **yes (optional)** |
+| Prebuilt downloads | yes ([releases](https://github.com/Tunayblg/DeskLink/releases/latest)) | not yet: build it from source (below) |
+
+**Which one should you use?** If you only want your spare phone to control your PC, use the original **DeskLink**: it is simpler, it
+has ready-made downloads, and that is all most people need. Pick **DeskLink Plus** only if you run AI agents and want to see and command
+them from the same place.
+
+The Agents tab stays **off** until you add an `agents.json` file, so without it Plus behaves exactly like DeskLink. It talks to a small
+local API of your own agent setup; the contract is in [docs/AGENTS.md](docs/AGENTS.md), so you can connect any backend that speaks it.
+Plus is a snapshot and does not automatically follow later DeskLink releases.
+
+### What the Agents tab shows
+
+- Rooms with desks: an agent sleeps when idle, types when a job runs, and looks worried when something failed.
+- Each agent's model, runs, tokens and cost today, with a bar against its daily limit.
+- A live activity feed and a command box. The phone shows the same screen as the PC dashboard.
+- Day and night windows, a clock that shows the real time, and small details that make it feel like a place.
+
+---
+
+## DeskLink features (shared with the original)
+
+Everything from here on describes DeskLink's features, which Plus keeps unchanged.
 
 Media controls with cover art, a game launcher, per-app volume, screen brightness, mic mute and live CPU/GPU stats, on the phone that is already in your drawer.
 
@@ -106,9 +137,13 @@ A clean desktop dashboard lives in the tray. Add a phone by scanning a QR code, 
 
 ## Get started
 
-1. Download **[desklink.exe](https://github.com/Tunayblg/DeskLink-Plus/releases/latest)** and run it.
+1. Build **desklink.exe** from source (Go 1.23 or newer, on Windows):
+   ```
+   go build -trimpath -ldflags "-s -w -H windowsgui" -o desklink.exe ./cmd/desklink
+   ```
+   Then run it. (Prefer a ready-made download? Use the original [DeskLink releases](https://github.com/Tunayblg/DeskLink/releases/latest), which do not have the Agents tab.)
 2. Scan the QR code in the dashboard with your phone's camera (same Wi-Fi).
-3. **iPhone:** add it to the home screen from Safari. **Android:** install **DeskLink.apk** from the same page. It scans the QR code, takes the address by hand, or connects over a USB cable by itself.
+3. **iPhone:** add it to the home screen from Safari. **Android:** install **DeskLink.apk** (build it from the `android` folder, or take it from the original DeskLink releases). It scans the QR code, takes the address by hand, or connects over a USB cable by itself.
 4. Done. Right-click the tray icon to have DeskLink start with Windows.
 
 The dashboard's **Guide** walks through every step, with the address and firewall details if a phone cannot connect.
