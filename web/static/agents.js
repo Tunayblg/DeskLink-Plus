@@ -18,7 +18,7 @@
       noEvents: "Nothing yet. Idle agents cost nothing.", started: "started", done: "done",
       failed: "failed", limitHit: "limit reached", cmd: "command", unavailable: "Could not reach the agents.",
       timeout: "No answer yet. Check again later.", tokens: "tokens", close: "Close", queue: "queued",
-      scan: "daily scan", on: "on", off: "off", last: "last"
+      scan: "daily scan", on: "on", off: "off", last: "last", doing: "Now"
     },
     tr: {
       title: "Ajanlar", online: "Ajan şirketi bağlı", offline: "Ajan şirketi çevrimdışı",
@@ -28,11 +28,23 @@
       noEvents: "Henüz bir şey yok. Boştaki ajan harcamaz.", started: "başladı", done: "bitti",
       failed: "hata", limitHit: "limit doldu", cmd: "komut", unavailable: "Ajanlara ulaşılamadı.",
       timeout: "Henüz cevap yok. Sonra tekrar bak.", tokens: "token", close: "Kapat", queue: "kuyrukta",
-      scan: "günlük tarama", on: "açık", off: "kapalı", last: "son"
+      scan: "günlük tarama", on: "açık", off: "kapalı", last: "son", doing: "Şimdi"
     }
   };
   var lang = String((typeof navigator !== "undefined" && navigator.language) || "en").slice(0, 2) === "tr" ? "tr" : "en";
   function t(k) { return (STR[lang] && STR[lang][k]) || STR.en[k] || k; }
+
+  // What a working agent is doing, from the tool it uses (the agent company reports arac/hedef; unknown tools show their name).
+  var ACT = {
+    en: { WebSearch: ["searching", "searching the web"], WebFetch: ["fetching", "reading a web page"], Read: ["reading", "reading a file"],
+          Grep: ["scanning", "scanning files"], Glob: ["scanning", "listing files"], Bash: ["command", "running a command"],
+          Write: ["writing", "writing a file"], Edit: ["editing", "editing a file"] },
+    tr: { WebSearch: ["arıyor", "web'de arıyor"], WebFetch: ["sayfa", "web sayfası okuyor"], Read: ["okuyor", "dosya okuyor"],
+          Grep: ["tarıyor", "dosyaları tarıyor"], Glob: ["tarıyor", "dosyaları listeliyor"], Bash: ["komut", "komut çalıştırıyor"],
+          Write: ["yazıyor", "dosya yazıyor"], Edit: ["düzenliyor", "dosya düzenliyor"] }
+  };
+  function actShort(arac) { var a = ACT[lang] && ACT[lang][arac]; return a ? a[0] : String(arac || "").slice(0, 12); }
+  function actLong(arac) { var a = ACT[lang] && ACT[lang][arac]; return a ? a[1] : String(arac || ""); }
 
   var PALETTE = ["#f2a65a", "#7aa2f7", "#9ece6a", "#bb9af7", "#f7768e", "#7dcfff"];
   var FLOORS = [["#3a4a82", "#334275"], ["#6a4180", "#5d3872"], ["#2f6e60", "#295f53"], ["#7a5a2e", "#6b4f28"], ["#2f5f78", "#295469"], ["#7a3a4c", "#6a3243"]];
@@ -380,12 +392,21 @@
       ctx.globalAlpha = 1;
     }
     if (working) {
-      var bx = hx + 6, by = hy - 26;
-      round(ctx, bx - 16, by - 8, 32, 15, 7); ctx.fillStyle = "rgba(255,255,255,.95)"; ctx.fill();
+      // the speech bubble says what the agent is doing right now (the tool it uses); dots while it only thinks
+      var bx = hx + 6, by = hy - 26, etiket = a.arac ? actShort(a.arac) : "";
+      ctx.font = "700 9px -apple-system, Segoe UI, sans-serif";
+      var bw = etiket ? Math.max(34, ctx.measureText(etiket).width + 18) : 32;
+      round(ctx, bx - bw / 2, by - 8, bw, 15, 7); ctx.fillStyle = "rgba(255,255,255,.95)"; ctx.fill();
       ctx.beginPath(); ctx.moveTo(bx - 6, by + 6); ctx.lineTo(bx - 10, by + 12); ctx.lineTo(bx - 1, by + 6); ctx.fill();
-      for (var d = 0; d < 3; d++) {
-        ctx.fillStyle = "#0ea5e9"; ctx.globalAlpha = 0.4 + 0.6 * Math.max(0, Math.sin(tm * 6 - d * 0.9));
-        ctx.beginPath(); ctx.arc(bx - 8 + d * 8, by, 2.4, 0, 6.283); ctx.fill();
+      if (etiket) {
+        ctx.fillStyle = "#0369a1"; ctx.textAlign = "center"; ctx.fillText(etiket, bx, by + 3);
+        ctx.fillStyle = "#0ea5e9"; ctx.globalAlpha = 0.5 + 0.5 * Math.sin(tm * 5);
+        ctx.beginPath(); ctx.arc(bx - bw / 2 + 5, by - 0.5, 1.8, 0, 6.283); ctx.fill();
+      } else {
+        for (var d = 0; d < 3; d++) {
+          ctx.fillStyle = "#0ea5e9"; ctx.globalAlpha = 0.4 + 0.6 * Math.max(0, Math.sin(tm * 6 - d * 0.9));
+          ctx.beginPath(); ctx.arc(bx - 8 + d * 8, by, 2.4, 0, 6.283); ctx.fill();
+        }
       }
       ctx.globalAlpha = 1;
     }
@@ -503,6 +524,7 @@
     if (tur === "hata") return who + " " + t("failed");
     if (tur === "limit") return who + " " + t("limitHit");
     if (tur === "komut") return t("cmd") + (who ? " → " + who : "") + " (" + (e.kaynak || "") + ")";
+    if (tur === "ilerledi") return who + " ▸ " + actLong(e.arac) + (e.hedef ? " · " + e.hedef : "");
     return tur || "";
   }
   function hhmm(ts) {
@@ -554,6 +576,7 @@
     card.appendChild(el("p", "ag-desc", a.aciklama || ""));
     var b = a.bugun || {}, rows = [[t("model"), a.model], [t("runs"), String(b.kosu || 0)], [t("tokens"), (b.girdi || 0) + " / " + (b.cikti || 0)],
       [t("cost"), money(b.maliyet_usd) + " / " + money(a.sinir_usd)]];
+    if (st === "work" && a.arac) rows.unshift([t("doing"), actLong(a.arac) + (a.hedef ? " · " + a.hedef : "")]);
     var dl = el("dl", "ag-stats");
     rows.forEach(function (r) { dl.appendChild(el("dt", "", r[0])); dl.appendChild(el("dd", "", r[1])); });
     card.appendChild(dl);
