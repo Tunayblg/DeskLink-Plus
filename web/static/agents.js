@@ -13,7 +13,7 @@
     en: {
       title: "Agents", online: "Agent company online", offline: "Agent company offline",
       offlineHint: "Start it on the PC (python ana.py).", spend: "Today", feed: "Activity",
-      powerOn: "Start", powerOff: "Stop", powerWait: "…", offlineHintPower: "Tap Start to wake the agents.",
+      powerOn: "Start", powerOff: "Stop", stopAgent: "Stop this agent", stopShort: "Stop", powerWait: "…", offlineHintPower: "Tap Start to wake the agents.",
       placeholder: "Command for the agents…", send: "Send", sleeping: "asleep", working: "working",
       soon: "not ready yet", runs: "runs today", cost: "cost", limit: "limit", model: "model",
       noEvents: "Nothing yet. Idle agents cost nothing.", started: "started", done: "done",
@@ -29,7 +29,7 @@
     tr: {
       title: "Ajanlar", online: "Ajan şirketi bağlı", offline: "Ajan şirketi çevrimdışı",
       offlineHint: "PC'de başlat (python ana.py).", spend: "Bugün", feed: "Hareketler",
-      powerOn: "Başlat", powerOff: "Kapat", powerWait: "…", offlineHintPower: "Ajanları uyandırmak için Başlat'a dokun.",
+      powerOn: "Başlat", powerOff: "Kapat", stopAgent: "Ajanı durdur", stopShort: "Durdur", powerWait: "…", offlineHintPower: "Ajanları uyandırmak için Başlat'a dokun.",
       placeholder: "Ajanlara komut…", send: "Gönder", sleeping: "uyuyor", working: "çalışıyor",
       soon: "henüz hazır değil", runs: "bugün koşu", cost: "maliyet", limit: "sınır", model: "model",
       noEvents: "Henüz bir şey yok. Boştaki ajan harcamaz.", started: "başladı", done: "bitti",
@@ -565,7 +565,57 @@
       ctx.restore();
       drawOffice(ctx, fo, now, { n: fo._n0, labels: [], sessiz: true });
     }
+    drawLinks(ctx, snap, byId, now);
     drawLabels(ctx, slot.labels, L.offices, ST.focusOfis, ST.focusP);
+  }
+
+  // A link between two agents while one hands work to the other (a "devir" event: the General Manager gave the job to an
+  // agent). It shows for a few seconds after the handover and for as long as the receiving agent is still working.
+  var LINK_FRESH = 12, LINK_MAX = 150;   // seconds
+  function activeLinks(snap, byId, now) {
+    var evs = snap.ev || [], last = {}, out = [], t = now / 1000;
+    evs.forEach(function (e) { if (e && e.tur === "devir" && e.kimden && e.kime && e.ts) last[e.kimden + ">" + e.kime] = e; });
+    Object.keys(last).forEach(function (k) {
+      var e = last[k], age = t - e.ts, to = byId[e.kime];
+      if (age < 0 || age > LINK_MAX) return;
+      var busy = to && to.durum === "calisiyor";
+      if (age <= LINK_FRESH || busy) out.push({ from: e.kimden, to: e.kime, age: age, busy: busy });
+    });
+    return out;
+  }
+  function drawLinks(ctx, snap, byId, now) {
+    var links = activeLinks(snap, byId, now);
+    if (!links.length) return;
+    var pos = {};
+    ST.hits.forEach(function (h) { pos[h.id] = { x: h.x + h.w / 2, y: h.y + h.h * 0.22 }; });
+    ctx.save();
+    ctx.setTransform(ST.dpr, 0, 0, ST.dpr, 0, 0);
+    var fade = ST.focusOfis ? 1 - 0.7 * ST.focusP : 1;
+    links.forEach(function (L) {
+      var a = pos[L.from], b = pos[L.to];
+      if (!a || !b) return;
+      var ca = ST.colors[L.from] || PALETTE[0], cb = ST.colors[L.to] || PALETTE[1];
+      var mx = (a.x + b.x) / 2, my = Math.min(a.y, b.y) - 26 - Math.abs(a.x - b.x) * 0.12;   // an arc over the rooms
+      var g = ctx.createLinearGradient(a.x, a.y, b.x, b.y);
+      g.addColorStop(0, ca); g.addColorStop(1, cb);
+      var pulse = L.busy ? 0.75 : 0.5 + 0.5 * Math.max(0, 1 - L.age / LINK_FRESH);
+      ctx.globalAlpha = pulse * fade;
+      ctx.strokeStyle = g; ctx.lineCap = "round";
+      ctx.lineWidth = 5; ctx.globalAlpha = 0.12 * fade; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.quadraticCurveTo(mx, my, b.x, b.y); ctx.stroke();   // soft glow
+      ctx.globalAlpha = pulse * fade; ctx.lineWidth = 1.8;
+      ctx.setLineDash([6, 6]); ctx.lineDashOffset = ST.reduced ? 0 : -((now / 45) % 12);
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.quadraticCurveTo(mx, my, b.x, b.y); ctx.stroke();
+      ctx.setLineDash([]);
+      // a packet travelling from the giver to the receiver
+      var u = ST.reduced ? 0.5 : (now / 1100) % 1, v = 1 - u;
+      var px = v * v * a.x + 2 * v * u * mx + u * u * b.x, py = v * v * a.y + 2 * v * u * my + u * u * b.y;
+      ctx.globalAlpha = fade; ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(px, py, 3.2, 0, 6.283); ctx.fill();
+      ctx.globalAlpha = 0.35 * fade; ctx.fillStyle = cb; ctx.beginPath(); ctx.arc(px, py, 6.5, 0, 6.283); ctx.fill();
+      // small end markers on both desks
+      ctx.globalAlpha = 0.9 * fade;
+      [[a, ca], [b, cb]].forEach(function (p) { ctx.fillStyle = p[1]; ctx.beginPath(); ctx.arc(p[0].x, p[0].y, 3, 0, 6.283); ctx.fill(); });
+    });
+    ctx.restore();
   }
 
   // Where the camera must be to show one office: it sits in the right part of a wide screen (the info card is on the
@@ -633,6 +683,7 @@
     if (tur === "limit") return who + " " + t("limitHit");
     if (tur === "komut") return t("cmd") + (who ? " → " + who : "") + " (" + (e.kaynak || "") + ")";
     if (tur === "ilerledi") return who + " ▸ " + actLong(e.arac) + (e.hedef ? " · " + e.hedef : "");
+    if (tur === "devir") return (names[e.kimden] || e.kimden || "") + " → " + (names[e.kime] || e.kime || "");
     if (tur === "plan") return t("planWord") + (e.atamalar && e.atamalar.length ? " · " + e.atamalar.length : "") + (e.kuru ? " (" + t("dryRun") + ")" : "");
     return tur || "";
   }
@@ -822,7 +873,8 @@
     if (!a) { card.hidden = true; return; }
     card.hidden = false;
     card.textContent = "";
-    card.className = "ag-card" + (ST.compact ? " compact" : "");
+    var st0 = agentState(a, Date.now());
+    card.className = "ag-card" + (ST.compact ? " compact" : "") + (st0 === "work" && ST.transport && ST.transport.send ? " has-stop" : "");
     var head = el("div", "ag-card-head"), st = agentState(a, Date.now()), rb = el("span", "ag-rb");
     rb.appendChild(robot(a.id, st, ST.colors[a.id] || PALETTE[0], 26));
     head.appendChild(rb);
@@ -831,11 +883,18 @@
     var x = el("button", "ag-x", "×"); x.type = "button"; x.setAttribute("aria-label", t("close"));
     x.addEventListener("click", function () { deselect(); });
     var b = a.bugun || {};
+    // a stuck or too-long run can be cut at any time (sends the /durdur command; the agent's process is killed)
+    var stop = null;
+    if (st === "work" && ST.transport && ST.transport.send) {
+      stop = el("button", "ag-stop", t(ST.compact ? "stopShort" : "stopAgent")); stop.type = "button";
+      stop.addEventListener("click", function () { stop.disabled = true; ST.transport.send("/durdur " + a.id); });
+    }
     if (ST.compact) {
       // small screens: a slim one-line strip at the top, so the office keeps the whole screen
       card.appendChild(head);
       card.appendChild(el("span", "ag-brief", st === "work" && a.arac ? actLong(a.arac) + (a.hedef ? " · " + a.hedef : "") :
         a.model + " · " + money(b.maliyet_usd) + " / " + money(a.sinir_usd)));
+      if (stop) card.appendChild(stop);
       card.appendChild(x);
       return;
     }
@@ -848,6 +907,7 @@
     var dl = el("dl", "ag-stats");
     rows.forEach(function (r) { dl.appendChild(el("dt", "", r[0])); dl.appendChild(el("dd", "", r[1])); });
     card.appendChild(dl);
+    if (stop) card.appendChild(stop);
   }
 
   // ---- the console -----------------------------------------------------------

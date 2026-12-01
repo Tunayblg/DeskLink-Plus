@@ -47,7 +47,7 @@ because the reference implementation is.
 | Request | Answer |
 |---|---|
 | `GET /api/ajanlar` | `{"ofisler":[{"id","ad"}], "ajanlar":[{"id","ad","ofis","model","aciklama","hazir","durum","son","durum_ts","arac","hedef","bugun":{"kosu","girdi","cikti","maliyet_usd"},"sinir_usd"}], "toplam":{"harcanan_usd","sinir_usd"}, "tarama_acik", "paylasim_modu", "kuyruk"}`. `durum` is `calisiyor` (working) or `uyuyor` (asleep); `son` may be `hata` or `limit`; `hazir` false draws the agent greyed out. Optional live progress: while working, `arac` is the tool the agent is using now (`WebSearch`, `Read`, ...) and `hedef` a short safe target (a file name, a host); both are `null` otherwise. |
-| `GET /api/olaylar?son=N` | a list of events `{"zaman","ts","tur","ajan","model","sure_sn","maliyet_usd","kaynak","arac","hedef"}`; `tur` is `basladi`, `ilerledi` (the agent used a tool: `arac`, `hedef`), `bitti`, `hata`, `limit` or `komut`. Metadata only: never message text, search queries or file contents. |
+| `GET /api/olaylar?son=N` | a list of events `{"zaman","ts","tur","ajan","model","sure_sn","maliyet_usd","kaynak","arac","hedef"}`; `tur` is `devir` (the manager handed work to an agent: `kimden`, `kime`; the panels draw a link between the two), `basladi`, `ilerledi` (the agent used a tool: `arac`, `hedef`), `bitti`, `hata`, `limit` or `komut`. Metadata only: never message text, search queries or file contents. |
 | `POST /api/komut` with `{"metin": "..."}` | `202 {"id": "..."}` |
 | `GET /api/yanit?id=...` | `{"mesajlar":["..."], "bitti": true}` |
 
