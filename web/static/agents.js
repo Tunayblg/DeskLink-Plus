@@ -81,6 +81,10 @@
     function c(x) { return Math.max(0, Math.min(255, Math.round(x * f))); }
     return "rgb(" + c(r) + "," + c(g) + "," + c(b) + ")";
   }
+  function hexA(hex, a) {
+    var n = parseInt(String(hex).slice(1), 16);
+    return "rgba(" + (n >> 16) + "," + ((n >> 8) & 255) + "," + (n & 255) + "," + a.toFixed(3) + ")";
+  }
   function poly(ctx, pts, fill, stroke) {
     ctx.beginPath();
     ctx.moveTo(pts[0].x, pts[0].y);
@@ -111,7 +115,7 @@
   // Offices are platforms; the first one sits on top, the others in a row below it.
   // The offices are placed in screen space (so they never overlap), then converted back to tiles:
   // the first office on top, the rest in rows of up to three below it.
-  function buildLayout(ov) {
+  function buildLayout(ov, perRow) {
     var offices = (ov.ofisler || []).map(function (o, i) {
       var members = (ov.ajanlar || []).filter(function (a) { return a.ofis === o.id; });
       var w = Math.max(3, Math.ceil(0.7 + members.length * DESK_STEP + 0.3));
@@ -120,7 +124,7 @@
     }).filter(function (o) { return o.members.length > 0; });
     if (!offices.length) return { offices: [], box: null };
     var rows = [[offices[0]]], rest = offices.slice(1);
-    while (rest.length) rows.push(rest.splice(0, 3));
+    while (rest.length) rows.push(rest.splice(0, perRow || 3));
     var GAP = 28, WALL = 118, y = 0, prev = null;
     rows.forEach(function (row) {
       var total = row.reduce(function (s, o) { return s + o.sw; }, 0) + GAP * (row.length - 1), x = -total / 2;
@@ -151,8 +155,10 @@
     });
     return { offices: offices, box: { minX: minX - 34, maxX: maxX + 34, minY: minY - 44, maxY: maxY + 62 } };
   }
+  // A tall picture gets rows of two rooms (bigger rooms); a wide one rows of three.
+  function perRowFor(ov) { return (ov.ofisler || []).length >= 4 && ST.w / Math.max(1, ST.h) < 0.95 ? 2 : 3; }
   function layoutKey(ov) {
-    return (ov.ofisler || []).map(function (o) { return o.id; }).join(",") + "|" +
+    return perRowFor(ov) + "#" + (ov.ofisler || []).map(function (o) { return o.id; }).join(",") + "|" +
       (ov.ajanlar || []).map(function (a) { return a.id + ":" + a.ofis; }).join(",");
   }
 
@@ -303,7 +309,12 @@
   function drawPerson(ctx, P, a, color, st, tm, n) {
     var tr = traitsFor(a, n), skin = SKIN[n % SKIN.length], working = st === "work", asleep = st === "sleep" || st === "soon", fail = st === "fail";
     var bob = ST.reduced ? 0 : (working ? Math.sin(tm * 9) * 1.1 : (asleep ? Math.sin(tm * 1.4) * 0.9 : 0));
-    // shadow
+    // a soft glow in the agent's colour on the floor while it works; the shadow under everybody
+    if (working) {
+      var pulse = ST.reduced ? 0.5 : 0.5 + 0.5 * Math.sin(tm * 3);
+      ctx.fillStyle = hexA(color, 0.10 + 0.07 * pulse); ctx.beginPath(); ctx.ellipse(P.x, P.y + 3, 30, 13, 0, 0, 6.283); ctx.fill();
+      ctx.fillStyle = hexA(color, 0.16 + 0.08 * pulse); ctx.beginPath(); ctx.ellipse(P.x, P.y + 3, 20, 8.5, 0, 0, 6.283); ctx.fill();
+    }
     ctx.fillStyle = "rgba(0,0,0,.3)"; ctx.beginPath(); ctx.ellipse(P.x, P.y + 2, 14, 6, 0, 0, 6.283); ctx.fill();
     // body and shoulders
     round(ctx, P.x - 9.5, P.y - 27 + bob, 19, 24, 7); ctx.fillStyle = color; ctx.fill();
@@ -476,12 +487,23 @@
     // while the camera is on one office, the labels of the others fade with the rest of the scene
     function fade(ofis) { return focusOfis && ofis !== focusOfis ? 1 - 0.6 * focusP : 1; }
     // rough boxes of the agent labels, so a room-name pill never sits on top of one
-    var boxes = labels.map(function (L) {
+    var names = ST.w < 420 && focusP < 0.5;   // narrow overview: names only
+    var items = labels.map(function (L) {
       ctx.font = "700 " + fs + "px -apple-system, Segoe UI, sans-serif";
-      var bw = Math.max(ctx.measureText(L.a.ad).width, 48) + 16, bh = (ST.w < 420 && focusP < 0.5) ? 21 : 38;
-      var bx = L.wx * ST.scale + ST.ox, by = L.wy * ST.scale + ST.oy;
-      return { x0: bx - bw / 2 - 3, x1: bx + bw / 2 + 3, y0: by - 3, y1: by + bh + 3 };
+      var w1 = ctx.measureText(L.a.ad).width, bw = (names ? w1 : Math.max(w1, 48)) + 16, bh = names ? 21 : 38;
+      return { L: L, x: L.wx * ST.scale + ST.ox, y: L.wy * ST.scale + ST.oy, bw: bw, bh: bh };
     });
+    // labels of neighbouring rooms must not sit on top of each other: push overlapping ones apart sideways (a few relaxing passes)
+    for (var pass = 0; pass < 4; pass++) {
+      for (var a1 = 0; a1 < items.length; a1++) {
+        for (var b1 = a1 + 1; b1 < items.length; b1++) {
+          var A = items[a1], B = items[b1], ox = (A.bw + B.bw) / 2 + 4 - Math.abs(A.x - B.x), oy = (A.bh + B.bh) / 2 + 2 - Math.abs((A.y + A.bh / 2) - (B.y + B.bh / 2));
+          if (ox > 0 && oy > 0) { var d = ox / 2 + 1, dir = A.x <= B.x ? -1 : 1; A.x += dir * d; B.x -= dir * d; }
+        }
+      }
+    }
+    items.forEach(function (it) { it.x = Math.max(it.bw / 2 + 4, Math.min(ST.w - it.bw / 2 - 4, it.x)); it.L._sx = it.x; });   // and never off the picture
+    var boxes = items.map(function (it) { return { x0: it.x - it.bw / 2 - 3, x1: it.x + it.bw / 2 + 3, y0: it.y - 3, y1: it.y + it.bh + 3 }; });
     offices.forEach(function (o, idx) {
       ctx.globalAlpha = fade(o.id);
       var p = iso(o.gx + o.w / 2, o.gy, 46), sx = p.x * ST.scale + ST.ox, sy = p.y * ST.scale + ST.oy - 14;
@@ -495,7 +517,7 @@
     });
     labels.forEach(function (L) {
       ctx.globalAlpha = fade(L.ofis);
-      var sx = L.wx * ST.scale + ST.ox, sy = L.wy * ST.scale + ST.oy, a = L.a;
+      var sx = L._sx !== undefined ? L._sx : L.wx * ST.scale + ST.ox, sy = L.wy * ST.scale + ST.oy, a = L.a;
       ctx.font = "700 " + fs + "px -apple-system, Segoe UI, sans-serif";
       var line2 = L.st === "soon" ? t("soon") : (a.ext ? a.alt : a.model + " · " + money((a.bugun || {}).maliyet_usd));
       ctx.font = "700 " + fs + "px -apple-system, Segoe UI, sans-serif";
@@ -550,7 +572,7 @@
     var snap = ST.snap;
     if (!snap || !snap.ok || !snap.ov) { drawOffline(ctx, snap); return; }
     var key = layoutKey(snap.ov);
-    if (key !== ST.layoutKey || !ST.layout) { ST.layout = buildLayout(snap.ov); ST.layoutKey = key; ST.cam = null; }
+    if (key !== ST.layoutKey || !ST.layout) { ST.layout = buildLayout(snap.ov, perRowFor(snap.ov)); ST.layoutKey = key; ST.cam = null; }
     var L = ST.layout;
     if (!L.box) { drawOffline(ctx, snap); return; }
     var bw = L.box.maxX - L.box.minX, bh = L.box.maxY - L.box.minY;
