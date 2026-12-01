@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"time"
 
@@ -122,6 +123,37 @@ func (s *Server) handleAgentsCmd(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusAccepted, map[string]string{"id": id})
+}
+
+var errNoAgents = errors.New("agents are not set up")
+
+// setAgentPower starts or stops the agent company. Both are fixed actions; the
+// caller only picks on or off.
+func (s *Server) setAgentPower(ctx context.Context, on bool) error {
+	if s.Agents == nil {
+		return errNoAgents
+	}
+	if on {
+		return s.Agents.Start(ctx)
+	}
+	return s.Agents.Stop(ctx)
+}
+
+func (s *Server) handleAgentsPower(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		On bool `json:"on"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&in); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+	defer cancel()
+	if err := s.setAgentPower(ctx, in.On); err != nil {
+		http.Error(w, "unavailable", http.StatusBadGateway)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]bool{"on": in.On})
 }
 
 func (s *Server) handleAgentsReply(w http.ResponseWriter, r *http.Request) {

@@ -603,6 +603,7 @@ button.row { cursor: pointer; }
       }).catch(function () { if (tries++ < 280) setTimeout(tick, 3000); });
     })();
   }
+  function agentsPower(on) { api("agents/power", { on: !!on }).then(function () { setTimeout(pollAgents, 1500); }).catch(function () {}); return true; }
   function agentsSend(textToSend) {
     api("agents/cmd", { text: textToSend }).then(function (r) { followReply(r.id); })
       .catch(function () { window.DeskAgents.reply({ id: "-", replies: [], error: "unavailable" }); });
@@ -612,7 +613,7 @@ button.row { cursor: pointer; }
     if (!window.DeskAgents) return;
     if (!agentsMounted) {
       window.DeskAgents.setLang(LANG);
-      window.DeskAgents.mount($("agents-root"), { send: agentsSend });
+      window.DeskAgents.mount($("agents-root"), { send: agentsSend, power: agentsPower });
       agentsMounted = true;
     }
     window.DeskAgents.setActive(true);

@@ -13,6 +13,9 @@ exactly like the original.
 2. Copy `agents.example.json` to `agents.json` (next to `config.json`) and set `env_file` to the agent company's `.env`.
    DeskLink reads only the line `OFIS_API_ANAHTARI` from it. The key is never stored in DeskLink's own files and is
    never sent to a phone.
+   Optionally set `dir` to the agent company's folder (the one with `ana.py`). Then the panels get a **Start / Stop** button, so
+   you can switch the company off from the phone to free RAM and wake it again later. Start runs a fixed command
+   (`pythonw ana.py` in that folder); Stop calls `POST /api/kapat`. Nothing a phone sends reaches the command line.
 3. Restart DeskLink. The tab shows on phones once they reconnect (it can be hidden in the phone's settings).
 
 ## What goes over the wire
@@ -21,6 +24,7 @@ exactly like the original.
 |---|---|---|
 | phone -> PC | `{"type":"agents","on":true}` | stream the office while the Agents screen is open (nothing is read otherwise) |
 | phone -> PC | `{"type":"agentcmd","text":"..."}` | one command, at most 2000 characters, control characters removed, one per second, at most three waiting |
+| phone -> PC | `{"type":"agentpower","on":true}` | start (`on`) or stop the agent company; needs `dir` in `agents.json`, one request per 2 seconds |
 | PC -> phone | `agents` | agents with their state, today's spending, and the latest events |
 | PC -> phone | `agentreply` | the answer to a command, as it arrives |
 
@@ -46,5 +50,7 @@ because the reference implementation is.
 | `GET /api/olaylar?son=N` | a list of events `{"zaman","ts","tur","ajan","model","sure_sn","maliyet_usd","kaynak","arac","hedef"}`; `tur` is `basladi`, `ilerledi` (the agent used a tool: `arac`, `hedef`), `bitti`, `hata`, `limit` or `komut`. Metadata only: never message text, search queries or file contents. |
 | `POST /api/komut` with `{"metin": "..."}` | `202 {"id": "..."}` |
 | `GET /api/yanit?id=...` | `{"mesajlar":["..."], "bitti": true}` |
+
+| `POST /api/kapat` | `202`, then the company exits. Used by the panels' **Stop** button. |
 
 Answer `403` to a missing or wrong key. If the API is not running, the Agents screen shows "offline".

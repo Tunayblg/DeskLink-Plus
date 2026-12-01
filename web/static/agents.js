@@ -13,6 +13,7 @@
     en: {
       title: "Agents", online: "Agent company online", offline: "Agent company offline",
       offlineHint: "Start it on the PC (python ana.py).", spend: "Today", feed: "Activity",
+      powerOn: "Start", powerOff: "Stop", powerWait: "…", offlineHintPower: "Tap Start to wake the agents.",
       placeholder: "Command for the agents…", send: "Send", sleeping: "asleep", working: "working",
       soon: "not ready yet", runs: "runs today", cost: "cost", limit: "limit", model: "model",
       noEvents: "Nothing yet. Idle agents cost nothing.", started: "started", done: "done",
@@ -28,6 +29,7 @@
     tr: {
       title: "Ajanlar", online: "Ajan şirketi bağlı", offline: "Ajan şirketi çevrimdışı",
       offlineHint: "PC'de başlat (python ana.py).", spend: "Bugün", feed: "Hareketler",
+      powerOn: "Başlat", powerOff: "Kapat", powerWait: "…", offlineHintPower: "Ajanları uyandırmak için Başlat'a dokun.",
       placeholder: "Ajanlara komut…", send: "Gönder", sleeping: "uyuyor", working: "çalışıyor",
       soon: "henüz hazır değil", runs: "bugün koşu", cost: "maliyet", limit: "sınır", model: "model",
       noEvents: "Henüz bir şey yok. Boştaki ajan harcamaz.", started: "başladı", done: "bitti",
@@ -589,7 +591,7 @@
     ctx.font = "600 15px -apple-system, Segoe UI, sans-serif";
     ctx.fillText(t("offline"), ST.w / 2, ST.h / 2 - 6);
     ctx.font = "12px -apple-system, Segoe UI, sans-serif";
-    ctx.fillText(t("offlineHint"), ST.w / 2, ST.h / 2 + 14);
+    ctx.fillText(t(ST.snap && ST.snap.power && ST.transport && ST.transport.power ? "offlineHintPower" : "offlineHint"), ST.w / 2, ST.h / 2 + 14);
     ctx.restore();
     ST.hits = [];
   }
@@ -786,8 +788,13 @@
     var R = ST.refs, snap = ST.snap, ok = !!(snap && snap.ok && snap.ov);
     R.dot.className = "ag-dot" + (ok ? " on" : "");
     R.status.textContent = ok ? t("online") : t("offline");
+    var canPower = !!(snap && snap.power && ST.transport && ST.transport.power), waiting = Date.now() < (ST.powerUntil || 0);
+    R.power.hidden = !canPower;
+    R.power.className = "ps-power" + (ok ? " stop" : "");
+    R.power.disabled = waiting;
+    R.power.textContent = waiting ? t("powerWait") : t(ok ? "powerOff" : "powerOn");
     if (!ok) {
-      R.sub.textContent = t("offlineHint"); setRing(0); R.spend.textContent = ""; R.limit.textContent = ""; R.meta.textContent = "";
+      R.sub.textContent = t(canPower ? "offlineHintPower" : "offlineHint"); setRing(0); R.spend.textContent = ""; R.limit.textContent = ""; R.meta.textContent = "";
       R.roster.textContent = ""; ST.rosterKey = ""; R.timeline.textContent = "";
       renderCard();
       return;
@@ -937,9 +944,16 @@
     var dot = el("i", "ag-dot"), status = el("strong", "", t("offline")), sub = el("span", "ps-sub", "");
     var spendRow = el("div", "ps-spend"), spend = el("b", "", ""), limit = el("small", "", ""), meta = el("div", "ps-meta", "");
     var who = el("div", "ps-who"); who.appendChild(status); who.appendChild(sub);
+    var power = el("button", "ps-power", ""), tp = ST.transport;   // start / stop the agent company (only when the PC offers it)
+    power.type = "button"; power.hidden = true;
+    power.addEventListener("click", function () {
+      var on = !(ST.snap && ST.snap.ok);
+      if (!tp || !tp.power || Date.now() < (ST.powerUntil || 0)) return;
+      ST.powerUntil = Date.now() + 9000; tp.power(on); renderPanel();
+    });
     top.appendChild(dot); top.appendChild(who);
     spendRow.appendChild(spend); spendRow.appendChild(limit);
-    left.appendChild(top); left.appendChild(spendRow); left.appendChild(meta);
+    left.appendChild(top); left.appendChild(spendRow); left.appendChild(meta); left.appendChild(power);
     var ringBox = el("div", "ps-ring"), ringSvg = svgEl("svg", { viewBox: "0 0 36 36" });
     ringSvg.appendChild(svgEl("circle", { cx: 18, cy: 18, r: 15.9155, fill: "none", stroke: "rgba(255,255,255,.1)", "stroke-width": 3.4 }));
     var arc = svgEl("circle", { cx: 18, cy: 18, r: 15.9155, fill: "none", stroke: "#34d399", "stroke-width": 3.4, "stroke-linecap": "round",
@@ -1007,7 +1021,7 @@
     side.appendChild(head); side.appendChild(tabs); side.appendChild(panes);
     wrap.appendChild(stage); wrap.appendChild(side); root.appendChild(wrap);
     ST.canvas = canvas; ST.ctx = canvas.getContext("2d");
-    ST.refs = { dot: dot, status: status, sub: sub, spend: spend, limit: limit, meta: meta, arc: arc, pct: pct, roster: roster, timeline: timeline,
+    ST.refs = { power: power, dot: dot, status: status, sub: sub, spend: spend, limit: limit, meta: meta, arc: arc, pct: pct, roster: roster, timeline: timeline,
       log: log, empty: empty, typing: typing, tabs: T, card: card, input: input, back: back, ov: ov, frame: frame };
     setTab(ST.tab);
     canvas.addEventListener("click", function (e) {
@@ -1037,6 +1051,9 @@
   function deselect() { select(""); }
 
   function update(snap) {
+    var nowOk = !!(snap && snap.ok);
+    if (nowOk !== !!ST.lastOk) ST.powerUntil = 0;   // the company really started or stopped: the button is free again
+    ST.lastOk = nowOk;
     ST.snap = snap || null;
     if (!ST.root) return;
     renderPanel();

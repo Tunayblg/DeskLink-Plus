@@ -673,7 +673,7 @@
   // The agents' office: drawn by agents.js; commands go to the PC as short text.
   if (window.DeskAgents && $("view-agents")) {
     window.DeskAgents.setLang(LANG);
-    window.DeskAgents.mount($("view-agents"), { send: function (text) { return send({ type: "agentcmd", text: text }); } });
+    window.DeskAgents.mount($("view-agents"), { send: function (text) { return send({ type: "agentcmd", text: text }); }, power: function (on) { return send({ type: "agentpower", on: !!on }); } });
   }
   window.DeskData = {
     stats: function () { return statsLast; },

@@ -223,6 +223,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /admin/api/agents", s.adminAPI(s.handleAgentsSnapshot))
 	mux.HandleFunc("POST /admin/api/agents/cmd", s.adminAPI(s.handleAgentsCmd))
 	mux.HandleFunc("GET /admin/api/agents/reply", s.adminAPI(s.handleAgentsReply))
+	mux.HandleFunc("POST /admin/api/agents/power", s.adminAPI(s.handleAgentsPower))
 	mux.HandleFunc("POST /admin/api/revoke", s.adminAPI(s.handleAdminRevoke))
 	mux.HandleFunc("POST /admin/api/rotate", s.adminAPI(s.handleAdminRotate))
 	mux.HandleFunc("GET /admin/api/games", s.adminAPI(s.handleGamesGet))
@@ -467,6 +468,7 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	streams := map[string]func(context.Context, *websocket.Conn){"stats": s.streamStats, "claude": s.streamClaude, "media": s.streamMedia, "mixer": s.streamMixer, "level": s.streamLevel, "agents": s.streamAgents}
 	var agentJobs atomic.Int32    // commands from this phone still waiting for an answer from the agents
 	var lastAgentCmd time.Time    // when this phone last sent one (one a second at most)
+	var lastAgentPower time.Time  // when this phone last asked to start or stop the agents (one per 2 s)
 	var brightAsking atomic.Bool  // a brightness question from this phone is being answered
 	var weatherAsking atomic.Bool // a weather question from this phone is being answered
 	stop := map[string]context.CancelFunc{}
@@ -515,6 +517,18 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 				go stream(sctx, c)
 			}
 			sess.setStream(msg.Type, msg.On)
+			continue
+		}
+		if msg.Type == "agentpower" {
+			if s.Agents != nil && time.Since(lastAgentPower) > 2*time.Second {
+				lastAgentPower = time.Now()
+				on := msg.On
+				go func() {
+					pctx, pcancel := context.WithTimeout(ctx, 8*time.Second)
+					defer pcancel()
+					s.setAgentPower(pctx, on)
+				}()
+			}
 			continue
 		}
 		if msg.Type == "agentcmd" {

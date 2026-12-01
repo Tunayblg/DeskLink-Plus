@@ -127,3 +127,52 @@ func TestSnapshotOfflineIsNotOK(t *testing.T) {
 		t.Fatal("an unreachable company must not be reported as OK")
 	}
 }
+
+func TestStopCallsKapatWithKey(t *testing.T) {
+	var gotPath, gotKey, gotMethod string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath, gotKey, gotMethod = r.URL.Path, r.Header.Get(keyHeader), r.Method
+		w.WriteHeader(http.StatusAccepted)
+	}))
+	defer srv.Close()
+	c, err := New(Config{Enabled: true, URL: srv.URL, EnvFile: envFile(t, "secret")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Stop(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if gotPath != "/api/kapat" || gotKey != "secret" || gotMethod != http.MethodPost {
+		t.Fatalf("got %s %s key=%q", gotMethod, gotPath, gotKey)
+	}
+}
+
+func TestStopRefusedIsAnError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusForbidden) }))
+	defer srv.Close()
+	c, _ := New(Config{Enabled: true, URL: srv.URL, EnvFile: envFile(t, "k")})
+	if c.Stop(context.Background()) == nil {
+		t.Fatal("a refused stop must be an error")
+	}
+}
+
+func TestStartNeedsAValidDir(t *testing.T) {
+	env := envFile(t, "k")
+	c, _ := New(Config{Enabled: true, URL: "http://127.0.0.1:1", EnvFile: env})
+	if c.CanStart() || c.Start(context.Background()) == nil {
+		t.Fatal("no dir: cannot start")
+	}
+	c, _ = New(Config{Enabled: true, URL: "http://127.0.0.1:1", EnvFile: env, Dir: t.TempDir()})
+	if !c.CanStart() || c.Start(context.Background()) == nil {
+		t.Fatal("a dir without ana.py must be refused")
+	}
+}
+
+func TestOfflineSnapshotOffersPowerOnlyWithDir(t *testing.T) {
+	env := envFile(t, "k")
+	a, _ := New(Config{Enabled: true, URL: "http://127.0.0.1:1", EnvFile: env})
+	b, _ := New(Config{Enabled: true, URL: "http://127.0.0.1:1", EnvFile: env, Dir: "x"})
+	if a.Snapshot(context.Background()).Power || !b.Snapshot(context.Background()).Power {
+		t.Fatal("power must show only when dir is set")
+	}
+}

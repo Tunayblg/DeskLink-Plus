@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -40,12 +41,16 @@ type Config struct {
 	Enabled bool   `json:"enabled"`
 	URL     string `json:"url"`
 	EnvFile string `json:"env_file"`
+	// Dir is the agent company's folder (the one with ana.py). Optional: with it
+	// the panels can start the company when it is off. Stopping needs no folder.
+	Dir string `json:"dir"`
 }
 
 // Client talks to the agent company's local API.
 type Client struct {
 	base    *url.URL
 	envFile string
+	dir     string
 	hc      *http.Client
 
 	mu  sync.Mutex
@@ -90,7 +95,7 @@ func New(c Config) (*Client, error) {
 	if c.EnvFile == "" {
 		return nil, errors.New("agents.json: env_file is required (the agent company's .env)")
 	}
-	cl := &Client{base: u, envFile: c.EnvFile, hc: &http.Client{Timeout: 10 * time.Second}}
+	cl := &Client{base: u, envFile: c.EnvFile, dir: c.Dir, hc: &http.Client{Timeout: 10 * time.Second}}
 	if _, err := cl.readKey(); err != nil {
 		return nil, err
 	}
@@ -193,6 +198,7 @@ func (c *Client) Events(ctx context.Context, n int) (json.RawMessage, error) {
 // Snapshot is what the panels draw from, in one message.
 type Snapshot struct {
 	OK       bool            `json:"ok"`
+	Power    bool            `json:"power,omitempty"` // the company can be started from the panels
 	Overview json.RawMessage `json:"ov,omitempty"`
 	Events   json.RawMessage `json:"ev,omitempty"`
 }
@@ -202,13 +208,56 @@ type Snapshot struct {
 func (c *Client) Snapshot(ctx context.Context) Snapshot {
 	ov, err := c.Overview(ctx)
 	if err != nil {
-		return Snapshot{}
+		return Snapshot{Power: c.CanStart()}
 	}
 	ev, err := c.Events(ctx, 15)
 	if err != nil {
 		ev = json.RawMessage("[]")
 	}
-	return Snapshot{OK: true, Overview: ov, Events: ev}
+	return Snapshot{OK: true, Power: true, Overview: ov, Events: ev}
+}
+
+// CanStart reports whether a folder is set, so the company can be started.
+func (c *Client) CanStart() bool { return c.dir != "" }
+
+// Start launches the agent company (pythonw ana.py, no window) from the folder
+// named in agents.json. It is a no-op if it already answers. The program run is
+// fixed: nothing a phone sends reaches the command line.
+func (c *Client) Start(ctx context.Context) error {
+	if c.dir == "" {
+		return errors.New("agents: dir is not set in agents.json")
+	}
+	if st, err := os.Stat(filepath.Join(c.dir, "ana.py")); err != nil || st.IsDir() {
+		return errors.New("agents: ana.py not found in dir")
+	}
+	if _, err := c.Overview(ctx); err == nil {
+		return nil // already running
+	}
+	py, err := exec.LookPath("pythonw")
+	if err != nil {
+		if py, err = exec.LookPath("python"); err != nil {
+			return errors.New("agents: python was not found")
+		}
+	}
+	cmd := exec.Command(py, "ana.py")
+	cmd.Dir = c.dir
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	go cmd.Wait() // reap it; the company keeps running on its own
+	return nil
+}
+
+// Stop asks the agent company to exit (its local API, with the key).
+func (c *Client) Stop(ctx context.Context) error {
+	_, code, err := c.do(ctx, http.MethodPost, "/api/kapat", []byte("{}"))
+	if err != nil {
+		return err
+	}
+	if code != http.StatusAccepted {
+		return fmt.Errorf("agents: the company did not accept the stop (%d)", code)
+	}
+	return nil
 }
 
 // Send hands a command to the agent company and returns the id of its answer.
