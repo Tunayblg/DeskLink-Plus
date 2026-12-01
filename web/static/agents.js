@@ -226,9 +226,11 @@
     }
   }
 
-  function drawOffice(ctx, o, now, slot) {
-    var floorA = o.color[0], floorB = o.color[1], gx = o.gx, gy = o.gy, tm = now / 1000, hour = new Date(now).getHours();
-    // the slab and the checkered floor
+  // The still part of a room (slab, floor, rug, walls, shelf, poster) never changes, so it is painted once into an offscreen
+  // picture and stamped on every frame: one drawImage instead of about a thousand path calls. Only what moves (windows with
+  // the sky, the clock, the plant, the people) is drawn live.
+  function drawOfficeStill(ctx, o) {
+    var floorA = o.color[0], floorB = o.color[1], gx = o.gx, gy = o.gy;
     box(ctx, gx, gy, -SLAB, o.w, o.d, SLAB, "#1b1f2e");
     for (var i = 0; i < o.w; i++) {
       for (var j = 0; j < o.d; j++) {
@@ -241,17 +243,43 @@
     // the two back walls with a skirting board
     box(ctx, gx, gy - 0.12, 0, o.w, 0.12, 46, "#2e3450");
     box(ctx, gx - 0.12, gy, 0, 0.12, o.d, 46, "#343b59");
-    onWallY(ctx, gx, gy, function () {
-      rect(ctx, 0, 0, o.w * 32, 3, "rgba(0,0,0,.28)");
-      var n = Math.max(1, Math.floor((o.w - 1) / 2.4));
-      for (var k = 0; k < n; k++) drawWindow(ctx, 20 + k * 78, hour, tm);
-      drawClock(ctx, o.w * 32 - 22, now);
-    });
+    onWallY(ctx, gx, gy, function () { rect(ctx, 0, 0, o.w * 32, 3, "rgba(0,0,0,.28)"); });
     onWallX(ctx, gx, gy, function () {
       rect(ctx, 0, 0, o.d * 32, 3, "rgba(0,0,0,.28)");
       drawShelf(ctx, 14, o.members.length * 7 + o.w);
       ctx.fillStyle = "#e9c46a"; ctx.fillRect(80, 16, 22, 28); ctx.fillStyle = "#264653"; ctx.fillRect(83, 19, 16, 22);
       ctx.fillStyle = "#f4a261"; ctx.beginPath(); ctx.arc(91, 30, 5, 0, 6.283); ctx.fill();
+    });
+  }
+
+  function officeStill(o) {
+    var R = Math.min(4, Math.max(2, Math.ceil(ST.dpr * 2.5)));
+    var key = [o.id, o.w, o.d, o.gx.toFixed(2), o.gy.toFixed(2), o.color[0], o.color[1], o.members.length, R].join("|");
+    if (o._still && o._still.key === key) return o._still;
+    var minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
+    [[0, 0, 70], [o.w, 0, 70], [o.w, o.d, -SLAB - 4], [0, o.d, -SLAB - 4], [0, 0, -SLAB], [o.w, 0, -SLAB], [0, o.d, 0], [o.w, o.d, 0]].forEach(function (c) {
+      var p = iso(o.gx + c[0], o.gy + c[1], c[2]);
+      minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x); minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y);
+    });
+    minX -= 8; minY -= 8; maxX += 8; maxY += 8;
+    var cv = document.createElement("canvas"), cw = Math.ceil((maxX - minX) * R), ch = Math.ceil((maxY - minY) * R);
+    cv.width = cw; cv.height = ch;
+    var cx = cv.getContext("2d");
+    if (!cx) return null;
+    cx.setTransform(R, 0, 0, R, -minX * R, -minY * R);
+    drawOfficeStill(cx, o);
+    o._still = { key: key, cv: cv, x: minX, y: minY, w: cw / R, h: ch / R };
+    return o._still;
+  }
+
+  function drawOffice(ctx, o, now, slot) {
+    var gx = o.gx, gy = o.gy, tm = now / 1000, hour = new Date(now).getHours();
+    var st = officeStill(o);
+    if (st) ctx.drawImage(st.cv, st.x, st.y, st.w, st.h); else drawOfficeStill(ctx, o);
+    onWallY(ctx, gx, gy, function () {
+      var n = Math.max(1, Math.floor((o.w - 1) / 2.4));
+      for (var k = 0; k < n; k++) drawWindow(ctx, 20 + k * 78, hour, tm);
+      drawClock(ctx, o.w * 32 - 22, now);
     });
     drawPlant(ctx, gx + 0.3, gy + o.d - 0.85, tm);
     o.members.forEach(function (a, k) { drawDesk(ctx, o, { a: a, k: k, dx: 0.7 + k * DESK_STEP }, now, slot); });
@@ -494,7 +522,7 @@
     if (!ST.active) return;
     if (document.visibilityState !== "visible") { schedule(); return; }
     var snap = ST.snap, working = !!(snap && snap.ok && snap.ov && (snap.ov.ajanlar || []).some(function (a) { return a.durum === "calisiyor"; }));
-    var every = ST.animating ? 0 : (ST.reduced ? 500 : (working ? 45 : 110));   // a camera move draws every frame
+    var every = ST.animating ? 0 : (ST.reduced ? 500 : (working ? 60 : 130));   // a camera move draws every frame
     if (ts - ST.lastDraw >= every) { ST.lastDraw = ts; draw(Date.now()); }
     schedule();
   }
