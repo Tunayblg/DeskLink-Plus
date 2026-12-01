@@ -37,7 +37,7 @@ func (s *Server) streamAgents(ctx context.Context, c *websocket.Conn) {
 	defer t.Stop()
 	for {
 		rctx, cancel := context.WithTimeout(ctx, 6*time.Second)
-		snap := s.Agents.Snapshot(rctx)
+		snap := s.withDev(s.Agents.Snapshot(rctx))
 		cancel()
 		if err := wsjson.Write(ctx, c, serverMsg{Type: "agents", Agents: &snap}); err != nil {
 			return
@@ -100,7 +100,7 @@ func (s *Server) handleAgentsSnapshot(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
 	defer cancel()
-	writeJSON(w, http.StatusOK, s.Agents.Snapshot(ctx))
+	writeJSON(w, http.StatusOK, s.withDev(s.Agents.Snapshot(ctx)))
 }
 
 func (s *Server) handleAgentsCmd(w http.ResponseWriter, r *http.Request) {
@@ -123,6 +123,23 @@ func (s *Server) handleAgentsCmd(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusAccepted, map[string]string{"id": id})
+}
+
+// withDev adds what the PC's coding assistant is doing (read from its own session logs) to the snapshot.
+func (s *Server) withDev(snap agents.Snapshot) agents.Snapshot {
+	if s.claudeUse == nil {
+		return snap
+	}
+	u := s.claudeUse()
+	if !u.Found || u.State == "" {
+		return snap
+	}
+	agent := u.Agent
+	if agent == "" {
+		agent = "claude"
+	}
+	snap.Dev = &agents.Dev{Agent: agent, State: u.State, Doing: u.Doing, StateS: u.StateS, Today: u.Today, Replies: u.Block.Replies}
+	return snap
 }
 
 var errNoAgents = errors.New("agents are not set up")

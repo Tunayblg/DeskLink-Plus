@@ -26,6 +26,8 @@ exactly like the original.
 | phone -> PC | `{"type":"agentcmd","text":"..."}` | one command, at most 2000 characters, control characters removed, one per second, at most three waiting |
 | phone -> PC | `{"type":"agentpower","on":true}` | start (`on`) or stop the agent company; needs `dir` in `agents.json`, one request per 2 seconds |
 | PC -> phone | `agents` | agents with their state, today's spending, and the latest events |
+
+The `agents` message and the dashboard's `/admin/api/agents` also carry `dev`, which is DeskLink's own reading of the PC's coding assistant (Claude Code or Codex) from its session logs: `{"agent":"claude"|"codex","state":"working"|"idle","doing":"<tool>","state_s":<seconds>,"today":<tokens>,"replies":<n>}`. It is not part of the agent company's API and holds no text. The office shows it as one more desk in a "Code" room.
 | PC -> phone | `agentreply` | the answer to a command, as it arrives |
 
 ## Security notes

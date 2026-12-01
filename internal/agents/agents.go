@@ -195,8 +195,20 @@ func (c *Client) Events(ctx context.Context, n int) (json.RawMessage, error) {
 	return c.get(ctx, fmt.Sprintf("/api/olaylar?son=%d", n))
 }
 
+// Dev is what the PC's own coding assistant (Claude Code or Codex) is doing, so the office can show it next to the agents.
+// It comes from DeskLink's own reading of the session logs, never from the agent company. No text, only a state.
+type Dev struct {
+	Agent   string `json:"agent"`           // "claude" or "codex"
+	State   string `json:"state,omitempty"` // "working", "idle" or "" (no recent session)
+	Doing   string `json:"doing,omitempty"` // the tool it is running while working ("Bash", "Edit"...)
+	StateS  int64  `json:"state_s"`         // seconds since its session log was written
+	Today   int64  `json:"today"`           // tokens today
+	Replies int    `json:"replies"`         // replies in the current five-hour window
+}
+
 // Snapshot is what the panels draw from, in one message.
 type Snapshot struct {
+	Dev      *Dev            `json:"dev,omitempty"`
 	OK       bool            `json:"ok"`
 	Power    bool            `json:"power,omitempty"` // the company can be started from the panels
 	Overview json.RawMessage `json:"ov,omitempty"`

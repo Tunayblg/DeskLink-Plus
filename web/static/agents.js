@@ -13,7 +13,7 @@
     en: {
       title: "Agents", online: "Agent company online", offline: "Agent company offline",
       offlineHint: "Start it on the PC (python ana.py).", spend: "Today", feed: "Activity",
-      powerOn: "Start", powerOff: "Stop", stopAgent: "Stop this agent", stopShort: "Stop", powerWait: "…", offlineHintPower: "Tap Start to wake the agents.",
+      devOffice: "Code", devDesc: "The coding assistant on this PC (read from its own session logs).", devTokens: "tokens today", devReplies: "replies (5 h)", powerOn: "Start", powerOff: "Stop", stopAgent: "Stop this agent", stopShort: "Stop", powerWait: "…", offlineHintPower: "Tap Start to wake the agents.",
       placeholder: "Command for the agents…", send: "Send", sleeping: "asleep", working: "working",
       soon: "not ready yet", runs: "runs today", cost: "cost", limit: "limit", model: "model",
       noEvents: "Nothing yet. Idle agents cost nothing.", started: "started", done: "done",
@@ -29,7 +29,7 @@
     tr: {
       title: "Ajanlar", online: "Ajan şirketi bağlı", offline: "Ajan şirketi çevrimdışı",
       offlineHint: "PC'de başlat (python ana.py).", spend: "Bugün", feed: "Hareketler",
-      powerOn: "Başlat", powerOff: "Kapat", stopAgent: "Ajanı durdur", stopShort: "Durdur", powerWait: "…", offlineHintPower: "Ajanları uyandırmak için Başlat'a dokun.",
+      devOffice: "Kod", devDesc: "Bu bilgisayardaki kodlama asistanı (kendi oturum kayıtlarından okunur).", devTokens: "bugünkü token", devReplies: "cevap (5 sa)", powerOn: "Başlat", powerOff: "Kapat", stopAgent: "Ajanı durdur", stopShort: "Durdur", powerWait: "…", offlineHintPower: "Ajanları uyandırmak için Başlat'a dokun.",
       placeholder: "Ajanlara komut…", send: "Gönder", sleeping: "uyuyor", working: "çalışıyor",
       soon: "henüz hazır değil", runs: "bugün koşu", cost: "maliyet", limit: "sınır", model: "model",
       noEvents: "Henüz bir şey yok. Boştaki ajan harcamaz.", started: "başladı", done: "bitti",
@@ -292,7 +292,9 @@
     reels: { hair: "#c35bd1", style: "beanie", phones: true },
     analizci: { hair: "#1f1a16", style: "short", glasses: true },
     denetleyici: { hair: "#4a4a55", style: "cap", badge: true },
-    yardimci: { hair: "#8a4b2a", style: "pony" }
+    yardimci: { hair: "#8a4b2a", style: "pony" },
+    claude: { hair: "#d97757", style: "short", glasses: true },
+    codex: { hair: "#10a37f", style: "cap", badge: true }
   };
   function traitsFor(a, n) {
     return TRAITS[a.id] || { hair: ["#2b1f18", "#8a4b2a", "#c9a227", "#1f1a16"][n % 4], style: ["short", "pony", "bun", "short"][n % 4] };
@@ -495,7 +497,7 @@
       ctx.globalAlpha = fade(L.ofis);
       var sx = L.wx * ST.scale + ST.ox, sy = L.wy * ST.scale + ST.oy, a = L.a;
       ctx.font = "700 " + fs + "px -apple-system, Segoe UI, sans-serif";
-      var line2 = L.st === "soon" ? t("soon") : (a.model + " · " + money((a.bugun || {}).maliyet_usd));
+      var line2 = L.st === "soon" ? t("soon") : (a.ext ? a.alt : a.model + " · " + money((a.bugun || {}).maliyet_usd));
       ctx.font = "700 " + fs + "px -apple-system, Segoe UI, sans-serif";
       var w1 = ctx.measureText(a.ad).width;
       if (ST.w < 420 && focusP < 0.5) {   // a narrow screen's overview: names only (the details are in the list); the zoomed office shows them all
@@ -746,7 +748,9 @@
     reels: { mouth: "grin", acc: "phones" },
     analizci: { mouth: "small", acc: "glasses" },
     denetleyici: { mouth: "flat", acc: "cap" },
-    yardimci: { mouth: "wide", acc: "flower" }
+    yardimci: { mouth: "wide", acc: "flower" },
+    claude: { mouth: "smile", acc: "spark" },
+    codex: { mouth: "small", acc: "hex" }
   };
   var BOT_MOUTH = {
     smile: "M16.5 21.4q3.5 3.2 7 0", grin: "M15.5 21h9a4.5 3.6 0 0 1-9 0z", small: "M18 22.2q2 1.4 4 0",
@@ -761,7 +765,8 @@
     // antenna (the headphone and cap robots wear something on top instead)
     if (cfg.acc !== "phones" && cfg.acc !== "cap") {
       line("M20 8V4", 1.6, dark);
-      add("circle", { cx: 20, cy: 3.4, r: 2.1, fill: cfg.acc === "flower" ? "#f472b6" : "#fbbf24" });
+      add("circle", { cx: 20, cy: 3.4, r: cfg.acc === "spark" || cfg.acc === "hex" ? 2.8 : 2.1,
+        fill: cfg.acc === "flower" ? "#f472b6" : (cfg.acc === "spark" ? "#d97757" : (cfg.acc === "hex" ? "#10a37f" : "#fbbf24")) });
       if (cfg.acc === "flower") [[-2.6, 0], [2.6, 0], [0, -2.6]].forEach(function (p) { add("circle", { cx: 20 + p[0], cy: 3.4 + p[1], r: 1.3, fill: "#fbcfe8" }); });
     }
     add("rect", { x: 10, y: 34, width: 7, height: 3.4, rx: 1.6, fill: dark });   // feet
@@ -838,8 +843,8 @@
       if (r.sig !== sig) { r.sig = sig; r.av.textContent = ""; r.av.appendChild(robot(a.id, st, col, 34)); }   // redrawn only when its look changes
       r.name.textContent = a.ad;
       r.sub.textContent = st === "work" ? (a.arac ? actLong(a.arac) + (a.hedef ? " · " + a.hedef : "") : t("working")) :
-        (st === "soon" ? t("soon") : (st === "fail" ? t("failed") : a.model));
-      r.cost.textContent = money(spent);
+        (st === "soon" ? t("soon") : (st === "fail" ? t("failed") : (a.ext ? t("sleeping") : a.model)));
+      r.cost.textContent = a.ext ? a.alt : money(spent);
       r.fill.style.width = (frac * 100).toFixed(1) + "%";
       r.fill.style.background = tone(frac);
     });
@@ -879,6 +884,7 @@
       return;
     }
     var ov = snap.ov, tot = ov.toplam || {}, ajanlar = ov.ajanlar || [];
+    ajanlar = ajanlar.filter(function (a) { return !a.ext; });   // the coding assistant is not one of the company's agents
     var working = ajanlar.filter(function (a) { return a.durum === "calisiyor"; }).length;
     R.sub.textContent = ajanlar.length + " " + t("agentsWord") + (working ? " · " + working + " " + t("activeWord") : "");
     setRing(tot.sinir_usd > 0 ? tot.harcanan_usd / tot.sinir_usd : 0);
@@ -913,7 +919,7 @@
     var b = a.bugun || {};
     // a stuck or too-long run can be cut at any time (sends the /durdur command; the agent's process is killed)
     var stop = null;
-    if (st === "work" && ST.transport && ST.transport.send) {
+    if (st === "work" && !a.ext && ST.transport && ST.transport.send) {
       stop = el("button", "ag-stop", t(ST.compact ? "stopShort" : "stopAgent")); stop.type = "button";
       stop.addEventListener("click", function () { stop.disabled = true; ST.transport.send("/durdur " + a.id); });
     }
@@ -921,7 +927,7 @@
       // small screens: a slim one-line strip at the top, so the office keeps the whole screen
       card.appendChild(head);
       card.appendChild(el("span", "ag-brief", st === "work" && a.arac ? actLong(a.arac) + (a.hedef ? " · " + a.hedef : "") :
-        a.model + " · " + money(b.maliyet_usd) + " / " + money(a.sinir_usd)));
+        a.ext ? a.alt : a.model + " · " + money(b.maliyet_usd) + " / " + money(a.sinir_usd)));
       if (stop) card.appendChild(stop);
       card.appendChild(x);
       return;
@@ -929,7 +935,8 @@
     head.appendChild(x);
     card.appendChild(head);
     card.appendChild(el("p", "ag-desc", a.aciklama || ""));
-    var rows = [[t("model"), a.model], [t("runs"), String(b.kosu || 0)], [t("tokens"), (b.girdi || 0) + " / " + (b.cikti || 0)],
+    var rows = a.ext ? [[t("devReplies"), String(b.kosu || 0)], [t("devTokens"), String(b.girdi || 0)]] :
+      [[t("model"), a.model], [t("runs"), String(b.kosu || 0)], [t("tokens"), (b.girdi || 0) + " / " + (b.cikti || 0)],
       [t("cost"), money(b.maliyet_usd) + " / " + money(a.sinir_usd)]];
     if (st === "work" && a.arac) rows.unshift([t("doing"), actLong(a.arac) + (a.hedef ? " · " + a.hedef : "")]);
     var dl = el("dl", "ag-stats");
@@ -1138,7 +1145,28 @@
   }
   function deselect() { select(""); }
 
+  function shortNum(n) { n = Number(n) || 0; return n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : (n >= 1e3 ? Math.round(n / 1e3) + "k" : String(n)); }
+  // The PC's own coding assistant (Claude Code / Codex) joins the office as one more desk in its own room, so you can see
+  // what it is doing next to the agents. It has no cost or limit here: its row shows today's tokens instead.
+  function withDev(snap) {
+    if (!snap || !snap.ok || !snap.ov || !snap.dev) return snap;
+    var d = snap.dev, ov = snap.ov, id = d.agent === "codex" ? "codex" : "claude", now = Date.now() / 1000;
+    var working = d.state === "working";
+    var agent = { id: id, ad: id === "codex" ? "Codex" : "Claude Code", ofis: "dev", model: "", aciklama: t("devDesc"), hazir: true, ext: true,
+      durum: working ? "calisiyor" : "uyuyor", son: null, durum_ts: now - (d.state_s || 0), aktif_ts: now - (d.state_s || 0),
+      arac: working && d.doing ? d.doing : null, hedef: null, sinir_usd: 0, alt: shortNum(d.today) + " tok",
+      bugun: { kosu: d.replies || 0, girdi: d.today || 0, cikti: 0, maliyet_usd: 0 } };
+    var out = {};
+    for (var k in snap) { if (snap.hasOwnProperty(k)) out[k] = snap[k]; }
+    out.ov = {};
+    for (var j in ov) { if (ov.hasOwnProperty(j)) out.ov[j] = ov[j]; }
+    out.ov.ofisler = (ov.ofisler || []).concat([{ id: "dev", ad: t("devOffice") }]);
+    out.ov.ajanlar = (ov.ajanlar || []).concat([agent]);
+    return out;
+  }
+
   function update(snap) {
+    snap = withDev(snap);
     var nowOk = !!(snap && snap.ok);
     if (nowOk !== !!ST.lastOk) ST.powerUntil = 0;   // the company really started or stopped: the button is free again
     ST.lastOk = nowOk;

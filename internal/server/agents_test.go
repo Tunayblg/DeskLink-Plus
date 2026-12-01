@@ -20,6 +20,7 @@ import (
 
 	"github.com/Tunayblg/DeskLink-Plus/internal/agents"
 	"github.com/Tunayblg/DeskLink-Plus/internal/auth"
+	"github.com/Tunayblg/DeskLink-Plus/internal/claude"
 	"github.com/Tunayblg/DeskLink-Plus/internal/config"
 )
 
@@ -227,5 +228,27 @@ func TestAgentsAdminAPI(t *testing.T) {
 	}
 	if got := fc.sent(); len(got) != 1 {
 		t.Fatalf("commands: %q", got)
+	}
+}
+
+func TestWithDevAddsTheCodingAssistantState(t *testing.T) {
+	s := &Server{}
+	if got := s.withDev(agents.Snapshot{OK: true}); got.Dev != nil {
+		t.Fatal("no reader: no dev state")
+	}
+	s.claudeUse = func() claude.Usage {
+		return claude.Usage{Found: true, State: "working", Doing: "Edit", StateS: 3, Today: 1234, Agent: "codex", Block: claude.Block{Replies: 7}}
+	}
+	got := s.withDev(agents.Snapshot{OK: true}).Dev
+	if got == nil || got.Agent != "codex" || got.State != "working" || got.Doing != "Edit" || got.Today != 1234 || got.Replies != 7 {
+		t.Fatalf("dev = %+v", got)
+	}
+	s.claudeUse = func() claude.Usage { return claude.Usage{Found: true} } // no recent session
+	if s.withDev(agents.Snapshot{OK: true}).Dev != nil {
+		t.Fatal("no session: no dev state")
+	}
+	s.claudeUse = func() claude.Usage { return claude.Usage{Found: true, State: "idle"} }
+	if d := s.withDev(agents.Snapshot{OK: true}).Dev; d == nil || d.Agent != "claude" {
+		t.Fatalf("an empty agent name means claude: %+v", d)
 	}
 }
