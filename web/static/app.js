@@ -749,14 +749,19 @@
     return true;
   }
   document.addEventListener("touchmove", function (e) {
-    if (e.target.closest && e.target.closest(".dev-text")) return; // editing text: selection handles and caret
+    if (e.target.closest && e.target.closest(".dev-text, .cs-bar input")) return; // editing text: selection handles and caret
     // Settings and the window picker scroll by code and every control there
     // acts on touchend (onTap), so no click has to survive: stop the very first
     // move. Once iOS has started panning the page it can no longer be stopped,
     // and the page slid down with the finger.
     if (e.target.closest && e.target.closest(".settings-view, .dev-sheet, .out-sheet")) { if (e.cancelable) e.preventDefault(); return; }
-    var scroller = e.target.closest && e.target.closest(".ps-items");
+    // lists that scroll: the games list and the Agents tab (its roster, timeline and console log)
+    var scroller = e.target.closest && e.target.closest(".ps-items, .ps-pane, .cs-log");
     if (scroller && canScrollThere(scroller, e.touches[0].clientY)) return;
+    // the console's shortcut chips scroll sideways: allow a mostly horizontal drag while they have somewhere to go
+    var chips = e.target.closest && e.target.closest(".cs-chips");
+    if (chips && chips.scrollWidth > chips.clientWidth + 1 &&
+        Math.abs(e.touches[0].clientX - touchX) > Math.abs(e.touches[0].clientY - touchY)) return;
     if (!touchDragging) {
       var t = e.touches[0];
       if (Math.abs(t.clientX - touchX) < TAP_SLOP && Math.abs(t.clientY - touchY) < TAP_SLOP) return;

@@ -598,7 +598,7 @@ button.row { cursor: pointer; }
     var tries = 0;
     (function tick() {
       api("agents/reply?id=" + encodeURIComponent(id)).then(function (r) {
-        window.DeskAgents.reply({ id: id, replies: r.mesajlar || [] });
+        window.DeskAgents.reply({ id: id, replies: r.mesajlar || [], done: !!r.bitti });
         if (!r.bitti && tries++ < 280) setTimeout(tick, 1500);
       }).catch(function () { if (tries++ < 280) setTimeout(tick, 3000); });
     })();

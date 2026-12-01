@@ -18,7 +18,12 @@
       noEvents: "Nothing yet. Idle agents cost nothing.", started: "started", done: "done",
       failed: "failed", limitHit: "limit reached", cmd: "command", unavailable: "Could not reach the agents.",
       timeout: "No answer yet. Check again later.", tokens: "tokens", close: "Close", queue: "queued",
-      scan: "daily scan", on: "on", off: "off", last: "last", doing: "Now"
+      scan: "daily scan", on: "on", off: "off", last: "last", doing: "Now", overview: "Overview",
+      justNow: "just now", secShort: "s", minShort: " min", tabAgents: "Agents", tabFeed: "Activity", tabConsole: "Console",
+      consoleSub: "Send commands to your agents",
+      agentsWord: "agents", activeWord: "working", planWord: "plan", dryRun: "preview",
+      hintConsole: "Type a command for your agents, or pick a shortcut below.",
+      chipCost: "Cost", chipAgents: "Agents", chipReport: "Report", chipAnalyze: "Analyze", chipScan: "Scan", chipPlan: "Plan"
     },
     tr: {
       title: "Ajanlar", online: "Ajan şirketi bağlı", offline: "Ajan şirketi çevrimdışı",
@@ -28,7 +33,12 @@
       noEvents: "Henüz bir şey yok. Boştaki ajan harcamaz.", started: "başladı", done: "bitti",
       failed: "hata", limitHit: "limit doldu", cmd: "komut", unavailable: "Ajanlara ulaşılamadı.",
       timeout: "Henüz cevap yok. Sonra tekrar bak.", tokens: "token", close: "Kapat", queue: "kuyrukta",
-      scan: "günlük tarama", on: "açık", off: "kapalı", last: "son", doing: "Şimdi"
+      scan: "günlük tarama", on: "açık", off: "kapalı", last: "son", doing: "Şimdi", overview: "Genel bakış",
+      justNow: "az önce", secShort: " sn", minShort: " dk", tabAgents: "Ajanlar", tabFeed: "Akış", tabConsole: "Konsol",
+      consoleSub: "Ajanlara komut gönder",
+      agentsWord: "ajan", activeWord: "çalışıyor", planWord: "plan", dryRun: "kuru",
+      hintConsole: "Ajanlara bir komut yaz ya da aşağıdan bir kısayol seç.",
+      chipCost: "Maliyet", chipAgents: "Ajanlar", chipReport: "Rapor", chipAnalyze: "Analiz", chipScan: "Tarama", chipPlan: "Plan"
     }
   };
   var lang = String((typeof navigator !== "undefined" && navigator.language) || "en").slice(0, 2) === "tr" ? "tr" : "en";
@@ -51,6 +61,8 @@
   var TW = 64, TH = 32, SLAB = 12, DESK_STEP = 2.5;
   var ST = { root: null, canvas: null, ctx: null, transport: null, snap: null, active: false, raf: 0, lastDraw: 0,
     layout: null, layoutKey: "", hits: [], selected: "", w: 0, h: 0, dpr: 1, scale: 1, ox: 0, oy: 0,
+    cam: null, camT: 0, focusP: 0, focusOfis: "", animating: false,
+    rows: {}, rosterKey: "", colors: {}, tab: "ajanlar", pendingN: 0, typingTimer: 0, consoleOpen: false,   // the side panel and the console layer   // the camera: eased towards the selected agent's office
     shown: {}, reduced: false };
 
   // ---- small helpers ---------------------------------------------------
@@ -323,6 +335,7 @@
     var a = it.a, gx = o.gx + it.dx, gy = o.gy + 1.0, st = agentState(a, now), tm = now / 1000;
     var n = slot.n, color = PALETTE[n % PALETTE.length];
     slot.n++;
+    if (!slot.sessiz) ST.colors[a.id] = color;   // the roster uses the same colour as the person at the desk
     var working = st === "work", soon = st === "soon";
     // a pool of light under a working desk
     if (working) {
@@ -414,33 +427,52 @@
       ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = 2.2; ctx.beginPath(); ctx.ellipse(P.x, P.y + 2, 21, 9, 0, 0, 6.283); ctx.stroke();
       ctx.strokeStyle = "rgba(56,189,248,.3)"; ctx.lineWidth = 5; ctx.stroke();
     }
+    if (slot.sessiz) return;   // a second pass over the focused room only repaints it; hits and labels come from the first pass
     var cx = P.x * ST.scale + ST.ox, cy = (P.y - 20) * ST.scale + ST.oy;
     ST.hits.push({ id: a.id, x: cx - 48 * ST.scale, y: cy - 44 * ST.scale, w: 96 * ST.scale, h: 86 * ST.scale });
     var lab = iso(gx + 0.75, gy + 2.5, 0);
-    slot.labels.push({ a: a, st: st, wx: lab.x, wy: lab.y, color: color });
+    slot.labels.push({ a: a, st: st, wx: lab.x, wy: lab.y, color: color, ofis: o.id });
   }
 
   function pill(ctx, cx, y, w, h, fill) { round(ctx, cx - w / 2, y, w, h, h / 2); ctx.fillStyle = fill; ctx.fill(); }
 
-  function drawLabels(ctx, labels, offices) {
+  function drawLabels(ctx, labels, offices, focusOfis, focusP) {
     ctx.save();
     ctx.setTransform(ST.dpr, 0, 0, ST.dpr, 0, 0);
     ctx.textAlign = "center";
     var small = ST.w < 520, fs = small ? 11 : 12.5, fs2 = small ? 9.5 : 10.5;
+    // while the camera is on one office, the labels of the others fade with the rest of the scene
+    function fade(ofis) { return focusOfis && ofis !== focusOfis ? 1 - 0.6 * focusP : 1; }
+    // rough boxes of the agent labels, so a room-name pill never sits on top of one
+    var boxes = labels.map(function (L) {
+      ctx.font = "700 " + fs + "px -apple-system, Segoe UI, sans-serif";
+      var bw = Math.max(ctx.measureText(L.a.ad).width, 48) + 16, bh = (ST.w < 420 && focusP < 0.5) ? 21 : 38;
+      var bx = L.wx * ST.scale + ST.ox, by = L.wy * ST.scale + ST.oy;
+      return { x0: bx - bw / 2 - 3, x1: bx + bw / 2 + 3, y0: by - 3, y1: by + bh + 3 };
+    });
     offices.forEach(function (o, idx) {
+      ctx.globalAlpha = fade(o.id);
       var p = iso(o.gx + o.w / 2, o.gy, 46), sx = p.x * ST.scale + ST.ox, sy = p.y * ST.scale + ST.oy - 14;
       ctx.font = "700 " + fs + "px -apple-system, Segoe UI, sans-serif";
       var tw = ctx.measureText(o.name).width + 26;
+      var hit = boxes.some(function (b) { return sx + tw / 2 > b.x0 && sx - tw / 2 < b.x1 && sy + 11 > b.y0 && sy - 10 < b.y1; });
+      if (hit) return;
       pill(ctx, sx, sy - 10, tw, 21, "rgba(14,17,28,.82)");
       ctx.fillStyle = o.color[0].replace("#", "#"); ctx.beginPath(); ctx.arc(sx - tw / 2 + 11, sy + 0.5, 3.4, 0, 6.283); ctx.fill();
       ctx.fillStyle = "#f1f4fc"; ctx.textAlign = "left"; ctx.fillText(o.name, sx - tw / 2 + 19, sy + 4); ctx.textAlign = "center";
     });
     labels.forEach(function (L) {
+      ctx.globalAlpha = fade(L.ofis);
       var sx = L.wx * ST.scale + ST.ox, sy = L.wy * ST.scale + ST.oy, a = L.a;
       ctx.font = "700 " + fs + "px -apple-system, Segoe UI, sans-serif";
       var line2 = L.st === "soon" ? t("soon") : (a.model + " · " + money((a.bugun || {}).maliyet_usd));
       ctx.font = "700 " + fs + "px -apple-system, Segoe UI, sans-serif";
       var w1 = ctx.measureText(a.ad).width;
+      if (ST.w < 420 && focusP < 0.5) {   // a narrow screen's overview: names only (the details are in the list); the zoomed office shows them all
+        pill(ctx, sx, sy, w1 + 16, 21, "rgba(14,17,28,.8)");
+        ctx.fillStyle = L.st === "soon" ? "#9aa3b8" : "#f4f6fc"; ctx.fillText(a.ad, sx, sy + 14);
+        return;
+      }
       ctx.font = "500 " + fs2 + "px -apple-system, Segoe UI, sans-serif";
       var w = Math.max(w1, ctx.measureText(line2).width, 48) + 16;
       pill(ctx, sx, sy, w, 38, "rgba(14,17,28,.78)");
@@ -460,7 +492,7 @@
     if (!ST.active) return;
     if (document.visibilityState !== "visible") { schedule(); return; }
     var snap = ST.snap, working = !!(snap && snap.ok && snap.ov && (snap.ov.ajanlar || []).some(function (a) { return a.durum === "calisiyor"; }));
-    var every = ST.reduced ? 500 : (working ? 45 : 110);
+    var every = ST.animating ? 0 : (ST.reduced ? 500 : (working ? 45 : 110));   // a camera move draws every frame
     if (ts - ST.lastDraw >= every) { ST.lastDraw = ts; draw(Date.now()); }
     schedule();
   }
@@ -470,7 +502,9 @@
     var c = ST.canvas, r = c.parentNode.getBoundingClientRect();
     var w = Math.max(10, Math.round(r.width)), h = Math.max(10, Math.round(r.height)), dpr = Math.min(2.5, window.devicePixelRatio || 1);
     if (w === ST.w && h === ST.h && dpr === ST.dpr) return;
-    ST.w = w; ST.h = h; ST.dpr = dpr;
+    ST.w = w; ST.h = h; ST.dpr = dpr; ST.cam = null;   // a new size: the camera snaps instead of easing from the old frame
+    ST.compact = w < 560 || h < 420;                    // phones: the info card becomes a thin strip
+    if (ST.root) { var stage = c.parentNode; stage.className = "ag-stage" + (ST.compact ? " ag-compact" : ""); renderCard(); }
     c.width = Math.round(w * dpr); c.height = Math.round(h * dpr);
     c.style.width = w + "px"; c.style.height = h + "px";
     draw(Date.now());
@@ -484,24 +518,68 @@
     var snap = ST.snap;
     if (!snap || !snap.ok || !snap.ov) { drawOffline(ctx, snap); return; }
     var key = layoutKey(snap.ov);
-    if (key !== ST.layoutKey || !ST.layout) { ST.layout = buildLayout(snap.ov); ST.layoutKey = key; }
+    if (key !== ST.layoutKey || !ST.layout) { ST.layout = buildLayout(snap.ov); ST.layoutKey = key; ST.cam = null; }
     var L = ST.layout;
     if (!L.box) { drawOffline(ctx, snap); return; }
     var bw = L.box.maxX - L.box.minX, bh = L.box.maxY - L.box.minY;
-    ST.scale = Math.min(w / bw, h / bh, 1.7);
-    ST.ox = (w - bw * ST.scale) / 2 - L.box.minX * ST.scale;
-    ST.oy = (h - bh * ST.scale) / 2 - L.box.minY * ST.scale;
+    var S0 = Math.min(w / bw, h / bh, 1.7), OX0 = (w - bw * S0) / 2 - L.box.minX * S0, OY0 = (h - bh * S0) / 2 - L.box.minY * S0;
     // index agents by id so the freshest state is drawn
     var byId = {};
     (snap.ov.ajanlar || []).forEach(function (a) { byId[a.id] = a; });
+
+    // The camera. Tapping an agent flies in on that agent's office (eased, so it glides); tapping again, the back
+    // button or Esc flies out. The target is the whole overview, or the focused office.
+    var sel = ST.selected && byId[ST.selected], fo = null;
+    if (sel) L.offices.forEach(function (o) { if (o.id === sel.ofis) fo = o; });
+    ST.focusOfis = fo ? fo.id : "";
+    var T = fo ? focusTarget(fo, w, h, S0) : { s: S0, ox: OX0, oy: OY0 }, Pt = fo ? 1 : 0;
+    var dt = Math.min(0.1, Math.max(0, (now - ST.camT) / 1000)), k = ST.reduced ? 1 : 1 - Math.exp(-dt * 8);
+    ST.camT = now;
+    if (!ST.cam) { ST.cam = { s: T.s, ox: T.ox, oy: T.oy }; ST.focusP = Pt; }
+    else {
+      ST.cam.s += (T.s - ST.cam.s) * k; ST.cam.ox += (T.ox - ST.cam.ox) * k; ST.cam.oy += (T.oy - ST.cam.oy) * k;
+      ST.focusP += (Pt - ST.focusP) * k;
+    }
+    ST.animating = Math.abs(ST.cam.s - T.s) > 0.002 || Math.abs(ST.cam.ox - T.ox) > 0.4 || Math.abs(ST.cam.oy - T.oy) > 0.4 || Math.abs(ST.focusP - Pt) > 0.01;
+    if (!ST.animating) { ST.cam = { s: T.s, ox: T.ox, oy: T.oy }; ST.focusP = Pt; }
+    ST.scale = ST.cam.s; ST.ox = ST.cam.ox; ST.oy = ST.cam.oy;
+
     ST.hits = [];
     ctx.setTransform(ST.dpr * ST.scale, 0, 0, ST.dpr * ST.scale, ST.dpr * ST.ox, ST.dpr * ST.oy);
     var slot = { n: 0, labels: [] };
     L.offices.slice().sort(function (a, b) { return (a.gx + a.gy) - (b.gx + b.gy); }).forEach(function (o) {
       o.members = o.members.map(function (m) { return byId[m.id] || m; });
+      o._n0 = slot.n;   // remembered so the focused room can be repainted with the same people colours
       drawOffice(ctx, o, now, slot);
     });
-    drawLabels(ctx, slot.labels, L.offices);
+    if (fo && ST.focusP > 0.01) {
+      // spotlight: darken the whole scene towards the edges, then repaint the focused office on top so it stands out in front
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      var gx = T.cx * ST.dpr, gy = T.cy * ST.dpr, rad = Math.max(w, h) * 0.8 * ST.dpr, g = ctx.createRadialGradient(gx, gy, rad * 0.12, gx, gy, rad);
+      g.addColorStop(0, "rgba(6,9,20," + (0.3 * ST.focusP).toFixed(3) + ")");
+      g.addColorStop(1, "rgba(6,9,20," + (0.8 * ST.focusP).toFixed(3) + ")");
+      ctx.fillStyle = g; ctx.fillRect(0, 0, ST.canvas.width, ST.canvas.height);
+      ctx.restore();
+      drawOffice(ctx, fo, now, { n: fo._n0, labels: [], sessiz: true });
+    }
+    drawLabels(ctx, slot.labels, L.offices, ST.focusOfis, ST.focusP);
+  }
+
+  // Where the camera must be to show one office: it sits in the right part of a wide screen (the info card is on the
+  // left) or in the upper part of a tall one (the card is at the bottom). Returns the scale, the offsets and the centre.
+  function focusTarget(o, w, h, S0) {
+    var minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
+    [[0, 0, 70], [o.w, 0, 70], [o.w, o.d, -SLAB - 4], [0, o.d, -SLAB - 4], [0, 0, -SLAB], [o.w, 0, -SLAB], [0, o.d, 0]].forEach(function (c) {
+      var p = iso(o.gx + c[0], o.gy + c[1], c[2]);
+      minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x); minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y);
+    });
+    minX -= 30; maxX += 30; minY -= 44; maxY += 70;   // room around the office for its name and the desk labels
+    var wide = w >= h * 1.25, cx, cy, fitW, fitH;
+    if (ST.compact) { cx = w * 0.5; cy = h * 0.55; fitW = w * 0.96; fitH = h * 0.78; }   // card is a thin strip on top
+    else { cx = wide ? w * 0.6 : w * 0.5; cy = wide ? h * 0.5 : h * 0.42; fitW = wide ? w * 0.62 : w * 0.94; fitH = wide ? h * 0.9 : h * 0.68; }
+    var s = Math.max(S0 * 1.15, Math.min(fitW / (maxX - minX), fitH / (maxY - minY), 3.4));
+    return { s: s, ox: cx - (minX + maxX) / 2 * s, oy: cy - (minY + maxY) / 2 * s, cx: cx, cy: cy };
   }
 
   function drawOffline(ctx, snap) {
@@ -516,7 +594,35 @@
     ST.hits = [];
   }
 
-  // ---- the panel around the picture --------------------------------------
+  // ---- the panel beside the picture --------------------------------------
+  // A header with the day's spending as a ring, then three tabs:
+  //   Agents  - a live roster that mirrors the office (tap a row: the camera flies to that agent)
+  //   Activity - a timeline of what the agents did
+  //   Console - chat bubbles with a typing indicator, and quick actions
+  var SVGNS = "http://www.w3.org/2000/svg";
+  function svgEl(tag, attrs) {
+    var n = document.createElementNS(SVGNS, tag);
+    for (var k in attrs) { if (attrs.hasOwnProperty(k)) n.setAttribute(k, attrs[k]); }
+    return n;
+  }
+  var ICONS = {
+    users: [["circle", { cx: 9, cy: 8, r: 3 }], ["path", { d: "M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6" }], ["path", { d: "M16 5a3 3 0 0 1 0 6M18 14c2 .7 3 2.5 3 5" }]],
+    pulse: [["path", { d: "M3 12h4l2-6 4 12 2-6h6" }]],
+    terminal: [["rect", { x: 3, y: 4, width: 18, height: 16, rx: 3 }], ["path", { d: "m7 10 3 2-3 2M12 15h5" }]],
+    coin: [["circle", { cx: 12, cy: 12, r: 9 }], ["path", { d: "M14.5 9.2c-.4-.9-1.4-1.4-2.5-1.4-1.4 0-2.5.8-2.5 1.9 0 2.5 5 1.3 5 3.8 0 1.1-1.1 1.9-2.5 1.9-1.1 0-2.1-.5-2.5-1.4M12 6v1.8M12 16.2V18" }]],
+    clipboard: [["rect", { x: 6, y: 4, width: 12, height: 17, rx: 2 }], ["path", { d: "M9 4h6v3H9zM9 12h6M9 16h4" }]],
+    search: [["circle", { cx: 11, cy: 11, r: 6 }], ["path", { d: "m20 20-4.5-4.5" }]],
+    radar: [["circle", { cx: 12, cy: 12, r: 9 }], ["path", { d: "M12 12 18 6M12 3v2M3 12h2" }]],
+    send: [["path", { d: "M5 12 20 4l-4 16-4-6z" }], ["path", { d: "m12 14 8-10" }]],
+    plan: [["path", { d: "M4 6h16M4 12h10M4 18h6" }]]
+  };
+  function icon(name, size) {
+    var s = svgEl("svg", { viewBox: "0 0 24 24", width: size || 18, height: size || 18, fill: "none", stroke: "currentColor",
+      "stroke-width": 1.9, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" });
+    (ICONS[name] || []).forEach(function (p) { s.appendChild(svgEl(p[0], p[1])); });
+    return s;
+  }
+
   function evText(e, names) {
     var who = names[e.ajan] || e.ajan || "", tur = e.tur;
     if (tur === "basladi") return who + " " + t("started");
@@ -525,6 +631,7 @@
     if (tur === "limit") return who + " " + t("limitHit");
     if (tur === "komut") return t("cmd") + (who ? " → " + who : "") + " (" + (e.kaynak || "") + ")";
     if (tur === "ilerledi") return who + " ▸ " + actLong(e.arac) + (e.hedef ? " · " + e.hedef : "");
+    if (tur === "plan") return t("planWord") + (e.atamalar && e.atamalar.length ? " · " + e.atamalar.length : "") + (e.kuru ? " (" + t("dryRun") + ")" : "");
     return tur || "";
   }
   function hhmm(ts) {
@@ -532,49 +639,203 @@
     var d = new Date(ts * 1000);
     return ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2);
   }
+  function relTime(ts) {
+    if (!ts) return "";
+    var s = Math.max(0, Date.now() / 1000 - ts);
+    if (s < 10) return t("justNow");
+    if (s < 60) return Math.floor(s) + t("secShort");
+    if (s < 3600) return Math.floor(s / 60) + t("minShort");
+    return hhmm(ts);
+  }
+  function tone(frac) { return frac > 0.8 ? "#f43f5e" : (frac > 0.5 ? "#fbbf24" : "#34d399"); }
+
+  // the spending ring: a circle of circumference 100, so the dash length is the percentage
+  function setRing(frac) {
+    var R = ST.refs, pct = Math.max(0, Math.min(1, frac)) * 100;
+    R.arc.setAttribute("stroke-dasharray", pct.toFixed(1) + " " + (100 - pct).toFixed(1));
+    R.arc.setAttribute("stroke", tone(frac));
+    R.pct.textContent = Math.round(pct) + "%";
+  }
+
+  // ---- the agents' faces: little handheld-console robots, one version per agent ------------------------
+  // Original characters: a small console with a face on its screen, a D-pad and two buttons. Each agent has its own colour
+  // (the same as the person at its desk), face and accessory; the expression follows its state.
+  var BOTS = {
+    yonetici: { mouth: "smile", acc: "tie" },
+    reels: { mouth: "grin", acc: "phones" },
+    analizci: { mouth: "small", acc: "glasses" },
+    denetleyici: { mouth: "flat", acc: "cap" },
+    yardimci: { mouth: "wide", acc: "flower" }
+  };
+  var BOT_MOUTH = {
+    smile: "M16.5 21.4q3.5 3.2 7 0", grin: "M15.5 21h9a4.5 3.6 0 0 1-9 0z", small: "M18 22.2q2 1.4 4 0",
+    flat: "M17 22.4h6", wide: "M15.2 21.2q4.8 4.4 9.6 0"
+  };
+  var BOT_SCREEN = { work: "#d8f3ff", sleep: "#c9d3e2", fail: "#ffe0e3", soon: "#d1d5db" };
+  function robot(id, st, color, size) {
+    var cfg = BOTS[id] || { mouth: "smile", acc: "antenna" }, ink = "#1f2a37", dark = shade(color, 0.6);
+    var svg = svgEl("svg", { viewBox: "0 0 40 40", width: size, height: size, "aria-hidden": "true", "class": "rb rb-" + st });
+    function add(tag, attrs) { var n = svgEl(tag, attrs); svg.appendChild(n); return n; }
+    function line(d, w, stroke) { return add("path", { d: d, fill: "none", stroke: stroke || ink, "stroke-width": w, "stroke-linecap": "round", "stroke-linejoin": "round" }); }
+    // antenna (the headphone and cap robots wear something on top instead)
+    if (cfg.acc !== "phones" && cfg.acc !== "cap") {
+      line("M20 8V4", 1.6, dark);
+      add("circle", { cx: 20, cy: 3.4, r: 2.1, fill: cfg.acc === "flower" ? "#f472b6" : "#fbbf24" });
+      if (cfg.acc === "flower") [[-2.6, 0], [2.6, 0], [0, -2.6]].forEach(function (p) { add("circle", { cx: 20 + p[0], cy: 3.4 + p[1], r: 1.3, fill: "#fbcfe8" }); });
+    }
+    add("rect", { x: 10, y: 34, width: 7, height: 3.4, rx: 1.6, fill: dark });   // feet
+    add("rect", { x: 23, y: 34, width: 7, height: 3.4, rx: 1.6, fill: dark });
+    add("rect", { x: 6, y: 8, width: 28, height: 26.5, rx: 6, fill: color, stroke: dark, "stroke-width": 1.3 });   // body
+    add("rect", { x: 10, y: 12, width: 20, height: 13.5, rx: 3.2, fill: BOT_SCREEN[st] || "#e6f7ee", stroke: ink, "stroke-opacity": 0.35, "stroke-width": 0.6 });   // screen
+    // eyes
+    if (st === "sleep") { line("M14.2 17.8q1.8 1.8 3.6 0", 1.4); line("M22.2 17.8q1.8 1.8 3.6 0", 1.4); }
+    else if (st === "fail") { line("M14.4 16.2l3.2 3.2M17.6 16.2l-3.2 3.2", 1.3, "#be123c"); line("M22.4 16.2l3.2 3.2M25.6 16.2l-3.2 3.2", 1.3, "#be123c"); }
+    else { var er = st === "soon" ? 1.2 : 1.7; add("circle", { cx: 16, cy: 17.5, r: er, fill: ink }); add("circle", { cx: 24, cy: 17.5, r: er, fill: ink }); }
+    // mouth
+    if (st === "sleep") add("circle", { cx: 20, cy: 22.4, r: 1, fill: ink });
+    else if (st === "fail") line("M16.5 23.4q3.5-3 7 0", 1.3, "#be123c");
+    else if (st === "soon") line("M17 22.4h6", 1.3);
+    else if (cfg.mouth === "grin") add("path", { d: BOT_MOUTH.grin, fill: ink });
+    else line(BOT_MOUTH[cfg.mouth] || BOT_MOUTH.smile, 1.4);
+    // D-pad and buttons
+    line("M13 27.2v4.6M10.7 29.5h4.6", 1.5);
+    add("circle", { cx: 25.5, cy: 29, r: 1.5, fill: "#fbbf24" });
+    add("circle", { cx: 29, cy: 30.8, r: 1.5, fill: "#38bdf8" });
+    // accessory
+    if (cfg.acc === "tie") { add("path", { d: "M20 29.5l-3-1.8v3.6zM20 29.5l3-1.8v3.6z", fill: "#e63946" }); add("circle", { cx: 20, cy: 29.5, r: 1, fill: "#9b1c28" }); }
+    if (cfg.acc === "glasses") { add("circle", { cx: 16, cy: 17.5, r: 3.3, fill: "none", stroke: ink, "stroke-width": 1.1 }); add("circle", { cx: 24, cy: 17.5, r: 3.3, fill: "none", stroke: ink, "stroke-width": 1.1 }); line("M19.3 17.5h1.4", 1.1); }
+    if (cfg.acc === "cap") {
+      add("path", { d: "M8.5 11.5Q20-.5 31.5 11.5z", fill: "#3a6ea5" });
+      add("rect", { x: 20, y: 9.8, width: 13, height: 2.2, rx: 1.1, fill: "#2c5282" });
+      add("rect", { x: 18.3, y: 5, width: 3.4, height: 2.6, rx: 0.6, fill: "#fbbf24" });
+    }
+    if (cfg.acc === "phones") {
+      line("M6.5 19C6.5 4 33.5 4 33.5 19", 2);
+      add("rect", { x: 3.2, y: 15.5, width: 4.2, height: 9, rx: 2, fill: "#2d3550" });
+      add("rect", { x: 32.6, y: 15.5, width: 4.2, height: 9, rx: 2, fill: "#2d3550" });
+    }
+    // state marks
+    if (st === "work") add("path", { d: "M31 3.4l.8 1.9 1.9.8-1.9.8-.8 1.9-.8-1.9-1.9-.8 1.9-.8z", fill: "#38bdf8" });
+    if (st === "sleep") { var z = add("text", { x: 30.5, y: 9.5, "font-size": 8.5, "font-weight": 800, fill: "#cbd5ff", "font-family": "sans-serif" }); z.textContent = "z"; }
+    if (st === "fail") { add("circle", { cx: 32, cy: 8, r: 3.8, fill: "#f43f5e" }); var ex = add("text", { x: 32, y: 10.6, "font-size": 7, "font-weight": 800, fill: "#fff", "text-anchor": "middle", "font-family": "sans-serif" }); ex.textContent = "!"; }
+    return svg;
+  }
+
+  function makeRow(id) {
+    var row = el("button", "rs-row"), av = el("span", "rs-av"), main = el("span", "rs-main"), name = el("strong"), sub = el("span", "rs-sub");
+    var money_ = el("span", "rs-cost"), cost = el("em"), bar = el("span", "rs-bar"), fillBar = el("i");
+    row.type = "button";
+    main.appendChild(name); main.appendChild(sub); bar.appendChild(fillBar); money_.appendChild(cost); money_.appendChild(bar);
+    row.appendChild(av); row.appendChild(main); row.appendChild(money_);
+    row.addEventListener("click", function () { select(ST.selected === id ? "" : id); });
+    return { el: row, av: av, name: name, sub: sub, cost: cost, fill: fillBar };
+  }
+
+  function renderRoster(ov) {
+    var R = ST.refs, key = (ov.ofisler || []).map(function (o) { return o.id; }).join(",") + "|" +
+      (ov.ajanlar || []).map(function (a) { return a.id + ":" + a.ofis; }).join(",");
+    if (key !== ST.rosterKey) {
+      ST.rosterKey = key; ST.rows = {}; R.roster.textContent = "";
+      (ov.ofisler || []).forEach(function (o, oi) {
+        var members = (ov.ajanlar || []).filter(function (a) { return a.ofis === o.id; });
+        if (!members.length) return;
+        var head = el("div", "rs-office"), dot = el("i");
+        dot.style.background = FLOORS[oi % FLOORS.length][0];
+        head.appendChild(dot); head.appendChild(el("span", "", o.ad || o.id));
+        R.roster.appendChild(head);
+        members.forEach(function (a) { var row = makeRow(a.id); ST.rows[a.id] = row; R.roster.appendChild(row.el); });
+      });
+    }
+    var now = Date.now();
+    (ov.ajanlar || []).forEach(function (a) {
+      var r = ST.rows[a.id];
+      if (!r) return;
+      var st = agentState(a, now), b = a.bugun || {}, limit = Number(a.sinir_usd) || 0, spent = Number(b.maliyet_usd) || 0;
+      var frac = limit > 0 ? Math.min(1, spent / limit) : 0;
+      r.el.className = "rs-row " + st + (ST.selected === a.id ? " sel" : "");
+      var col = ST.colors[a.id] || PALETTE[0], sig = st + "|" + col;
+      if (r.sig !== sig) { r.sig = sig; r.av.textContent = ""; r.av.appendChild(robot(a.id, st, col, 34)); }   // redrawn only when its look changes
+      r.name.textContent = a.ad;
+      r.sub.textContent = st === "work" ? (a.arac ? actLong(a.arac) + (a.hedef ? " · " + a.hedef : "") : t("working")) :
+        (st === "soon" ? t("soon") : (st === "fail" ? t("failed") : a.model));
+      r.cost.textContent = money(spent);
+      r.fill.style.width = (frac * 100).toFixed(1) + "%";
+      r.fill.style.background = tone(frac);
+    });
+  }
+  function markRoster() {
+    for (var id in ST.rows) { if (ST.rows.hasOwnProperty(id)) ST.rows[id].el.classList.toggle("sel", ST.selected === id); }
+  }
+
+  var TL_ICON = { basladi: "▶", ilerledi: "•", bitti: "✓", hata: "✕", limit: "!", komut: "›", plan: "◆" };
+  function renderTimeline(snap, names) {
+    var R = ST.refs, evs = (snap.ev || []).slice().reverse().slice(0, 10);
+    R.timeline.textContent = "";
+    if (!evs.length) { R.timeline.appendChild(el("li", "tl-empty", t("noEvents"))); return; }
+    evs.forEach(function (e) {
+      var li = el("li", "tl k-" + (e.tur || "")), body = el("div", "tl-body");
+      li.appendChild(el("span", "tl-dot", TL_ICON[e.tur] || "•"));
+      body.appendChild(el("span", "tl-text", evText(e, names)));
+      body.appendChild(el("time", "", relTime(e.ts)));
+      li.appendChild(body);
+      R.timeline.appendChild(li);
+    });
+  }
 
   function renderPanel() {
     var R = ST.refs, snap = ST.snap, ok = !!(snap && snap.ok && snap.ov);
     R.dot.className = "ag-dot" + (ok ? " on" : "");
     R.status.textContent = ok ? t("online") : t("offline");
-    if (!ok) { R.spend.textContent = ""; R.bar.firstChild.style.width = "0"; R.feed.textContent = ""; return; }
-    var ov = snap.ov, tot = ov.toplam || {}, frac = tot.sinir_usd > 0 ? Math.min(1, tot.harcanan_usd / tot.sinir_usd) : 0;
-    R.spend.textContent = t("spend") + " " + money(tot.harcanan_usd) + " / " + money(tot.sinir_usd);
-    R.bar.firstChild.style.width = (frac * 100).toFixed(1) + "%";
-    R.bar.firstChild.style.background = frac > 0.8 ? "#f43f5e" : (frac > 0.5 ? "#fbbf24" : "#34d399");
+    if (!ok) {
+      R.sub.textContent = t("offlineHint"); setRing(0); R.spend.textContent = ""; R.limit.textContent = ""; R.meta.textContent = "";
+      R.roster.textContent = ""; ST.rosterKey = ""; R.timeline.textContent = "";
+      renderCard();
+      return;
+    }
+    var ov = snap.ov, tot = ov.toplam || {}, ajanlar = ov.ajanlar || [];
+    var working = ajanlar.filter(function (a) { return a.durum === "calisiyor"; }).length;
+    R.sub.textContent = ajanlar.length + " " + t("agentsWord") + (working ? " · " + working + " " + t("activeWord") : "");
+    setRing(tot.sinir_usd > 0 ? tot.harcanan_usd / tot.sinir_usd : 0);
+    R.spend.textContent = money(tot.harcanan_usd);
+    R.limit.textContent = "/ " + money(tot.sinir_usd);
     R.meta.textContent = t("scan") + ": " + (ov.tarama_acik ? t("on") : t("off")) + " · " + t("queue") + ": " + (ov.kuyruk || 0);
     var names = {};
-    (ov.ajanlar || []).forEach(function (a) { names[a.id] = a.ad; });
-    var evs = (snap.ev || []).slice().reverse().slice(0, 7);
-    R.feed.textContent = "";
-    if (!evs.length) { R.feed.appendChild(el("li", "empty", t("noEvents"))); }
-    evs.forEach(function (e) {
-      var li = el("li", "k-" + (e.tur || ""));
-      li.appendChild(el("time", "", hhmm(e.ts)));
-      li.appendChild(el("span", "", evText(e, names)));
-      R.feed.appendChild(li);
-    });
+    ajanlar.forEach(function (a) { names[a.id] = a.ad; });
+    renderRoster(ov);
+    renderTimeline(snap, names);
     renderCard();
   }
 
   function renderCard() {
     var card = ST.refs.card, snap = ST.snap;
+    ST.refs.back.hidden = !ST.selected;
     if (!ST.selected || !snap || !snap.ok) { card.hidden = true; return; }
     var a = null;
     (snap.ov.ajanlar || []).forEach(function (x) { if (x.id === ST.selected) a = x; });
     if (!a) { card.hidden = true; return; }
     card.hidden = false;
     card.textContent = "";
-    var head = el("div", "ag-card-head");
+    card.className = "ag-card" + (ST.compact ? " compact" : "");
+    var head = el("div", "ag-card-head"), st = agentState(a, Date.now()), rb = el("span", "ag-rb");
+    rb.appendChild(robot(a.id, st, ST.colors[a.id] || PALETTE[0], 26));
+    head.appendChild(rb);
     head.appendChild(el("strong", "", a.ad));
-    var st = agentState(a, Date.now());
     head.appendChild(el("span", "ag-chip " + st, st === "work" ? t("working") : (st === "soon" ? t("soon") : (st === "fail" ? t("failed") : t("sleeping")))));
     var x = el("button", "ag-x", "×"); x.type = "button"; x.setAttribute("aria-label", t("close"));
-    x.addEventListener("click", function () { ST.selected = ""; renderCard(); });
+    x.addEventListener("click", function () { deselect(); });
+    var b = a.bugun || {};
+    if (ST.compact) {
+      // small screens: a slim one-line strip at the top, so the office keeps the whole screen
+      card.appendChild(head);
+      card.appendChild(el("span", "ag-brief", st === "work" && a.arac ? actLong(a.arac) + (a.hedef ? " · " + a.hedef : "") :
+        a.model + " · " + money(b.maliyet_usd) + " / " + money(a.sinir_usd)));
+      card.appendChild(x);
+      return;
+    }
     head.appendChild(x);
     card.appendChild(head);
     card.appendChild(el("p", "ag-desc", a.aciklama || ""));
-    var b = a.bugun || {}, rows = [[t("model"), a.model], [t("runs"), String(b.kosu || 0)], [t("tokens"), (b.girdi || 0) + " / " + (b.cikti || 0)],
+    var rows = [[t("model"), a.model], [t("runs"), String(b.kosu || 0)], [t("tokens"), (b.girdi || 0) + " / " + (b.cikti || 0)],
       [t("cost"), money(b.maliyet_usd) + " / " + money(a.sinir_usd)]];
     if (st === "work" && a.arac) rows.unshift([t("doing"), actLong(a.arac) + (a.hedef ? " · " + a.hedef : "")]);
     var dl = el("dl", "ag-stats");
@@ -582,23 +843,83 @@
     card.appendChild(dl);
   }
 
-  function logLine(cls, text) {
-    var log = ST.refs.log, p = el("div", "ag-line " + cls, text);
-    log.appendChild(p);
-    while (log.childNodes.length > 40) log.removeChild(log.firstChild);
-    log.scrollTop = log.scrollHeight;
-    return p;
+  // ---- the console -----------------------------------------------------------
+  // **bold** is the only markup; everything else is text (never innerHTML)
+  function fillText(node, text) {
+    String(text).split(/(\*\*[^*\n]+\*\*)/).forEach(function (part) {
+      var m = /^\*\*([^*\n]+)\*\*$/.exec(part);
+      if (m) node.appendChild(el("strong", "", m[1]));
+      else if (part) node.appendChild(document.createTextNode(part));
+    });
   }
-
+  function logLine(cls, text) {
+    var R = ST.refs, log = R.log, m = el("div", "cs-msg " + cls);
+    if (R.empty.parentNode) R.empty.parentNode.removeChild(R.empty);
+    fillText(m, text);
+    log.insertBefore(m, R.typing);
+    while (log.firstChild !== R.typing && log.childNodes.length > 62) log.removeChild(log.firstChild);
+    log.scrollTop = log.scrollHeight;
+    return m;
+  }
+  function setTyping(on) {
+    ST.refs.typing.hidden = !on;
+    if (on) ST.refs.log.scrollTop = ST.refs.log.scrollHeight;
+  }
   function submit(text) {
     text = String(text || "").replace(/[\u0000-\u001f]+/g, " ").trim();
     if (!text) return;
     if (!ST.transport || !ST.transport.send(text)) { logLine("err", t("unavailable")); return; }
-    logLine("me", "› " + text);
+    logLine("me", text);
     ST.refs.input.value = "";
+    ST.pendingN++;
+    setTyping(true);
+    clearTimeout(ST.typingTimer);
+    ST.typingTimer = setTimeout(function () { ST.pendingN = 0; setTyping(false); }, 180000);   // safety: never type forever
+  }
+
+  function setTab(name) {
+    ST.tab = name === "akis" ? "akis" : "ajanlar";   // the console is not a tab: it opens as its own layer
+    ["ajanlar", "akis"].forEach(function (k) {
+      var T = ST.refs.tabs[k];
+      T.btn.className = "ps-tab" + (k === ST.tab ? " on" : "");
+      T.btn.setAttribute("aria-selected", k === ST.tab ? "true" : "false");
+      T.pane.hidden = k !== ST.tab;
+    });
+  }
+
+  // ---- the console as a layer ---------------------------------------------------
+  // A separate layer over the whole screen: full screen on a phone, a card in the middle on a PC. On a phone the sheet is sized
+  // to the *visible* viewport, so the on-screen keyboard shrinks it instead of pushing the page up.
+  function phoneSheet() { return window.innerWidth < 720 || window.innerHeight < 480; }
+  function fitConsole() {
+    var R = ST.refs, ov = R.ov, fr = R.frame, vv = window.visualViewport, phone = phoneSheet();
+    ov.className = "cs-overlay" + (phone ? " phone" : "");
+    if (phone) {
+      var top = vv ? vv.offsetTop : 0, left = vv ? vv.offsetLeft : 0, w = vv ? vv.width : window.innerWidth, h = vv ? vv.height : window.innerHeight;
+      fr.style.top = top + "px"; fr.style.left = left + "px"; fr.style.width = w + "px"; fr.style.height = h + "px";
+      if (vv && vv.height < window.innerHeight * 0.78) ov.className += " kb";   // keyboard is up: the header and the shortcuts make room
+    } else { fr.style.top = fr.style.left = fr.style.width = fr.style.height = ""; }
+    R.log.scrollTop = R.log.scrollHeight;
+  }
+  function openConsole() {
+    var R = ST.refs;
+    if (ST.consoleOpen) return;
+    ST.consoleOpen = true;
+    R.tabs.konsol.badge.hidden = true; R.ov.hidden = false; R.tabs.konsol.btn.classList.add("on");
+    fitConsole();
+    if (!("ontouchstart" in window)) R.input.focus();   // a phone keeps its keyboard down until you tap the field
+  }
+  function closeConsole() {
+    var R = ST.refs;
+    if (!ST.consoleOpen) return;
+    ST.consoleOpen = false;
+    R.input.blur(); R.ov.hidden = true; R.tabs.konsol.btn.classList.remove("on");
   }
 
   // ---- public API --------------------------------------------------------
+  var CHIPS = [["coin", "chipCost", "/maliyet"], ["users", "chipAgents", "/ajanlar"], ["clipboard", "chipReport", "/rapor"],
+    ["search", "chipAnalyze", "/analiz"], ["radar", "chipScan", "/tarama"], ["plan", "chipPlan", "/plan kuru ", true]];
+
   function mount(root, transport) {
     if (ST.root) return;
     ST.root = root; ST.transport = transport;
@@ -606,42 +927,114 @@
     root.textContent = "";
     var wrap = el("div", "ag"), stage = el("div", "ag-stage"), canvas = el("canvas", "ag-canvas"), card = el("div", "ag-card");
     card.hidden = true;
-    stage.appendChild(canvas); stage.appendChild(card);
-    var side = el("aside", "ag-side"), top = el("div", "ag-top"), dot = el("i", "ag-dot"), status = el("span", "ag-status", t("offline"));
-    top.appendChild(dot); top.appendChild(status);
-    var spend = el("div", "ag-spend"), bar = el("div", "ag-bar"), meta = el("div", "ag-meta");
-    bar.appendChild(el("i"));
-    var feedHead = el("h3", "", t("feed")), feed = el("ul", "ag-feed"), log = el("div", "ag-log");
-    var chips = el("div", "ag-chips");
-    ["/maliyet", "/ajanlar", "/analiz", "/tarama"].forEach(function (c) {
-      var b = el("button", "ag-chip-btn", c); b.type = "button";
-      b.addEventListener("click", function () { submit(c); });
-      chips.appendChild(b);
+    var back = el("button", "ag-back", "⤴ " + t("overview"));   // flies the camera back out to the whole office
+    back.type = "button"; back.hidden = true;
+    back.addEventListener("click", function () { deselect(); });
+    stage.appendChild(canvas); stage.appendChild(back); stage.appendChild(card);
+
+    // header: status + spending ring
+    var side = el("aside", "ag-side"), head = el("div", "ps-head"), left = el("div", "ps-left"), top = el("div", "ps-status");
+    var dot = el("i", "ag-dot"), status = el("strong", "", t("offline")), sub = el("span", "ps-sub", "");
+    var spendRow = el("div", "ps-spend"), spend = el("b", "", ""), limit = el("small", "", ""), meta = el("div", "ps-meta", "");
+    var who = el("div", "ps-who"); who.appendChild(status); who.appendChild(sub);
+    top.appendChild(dot); top.appendChild(who);
+    spendRow.appendChild(spend); spendRow.appendChild(limit);
+    left.appendChild(top); left.appendChild(spendRow); left.appendChild(meta);
+    var ringBox = el("div", "ps-ring"), ringSvg = svgEl("svg", { viewBox: "0 0 36 36" });
+    ringSvg.appendChild(svgEl("circle", { cx: 18, cy: 18, r: 15.9155, fill: "none", stroke: "rgba(255,255,255,.1)", "stroke-width": 3.4 }));
+    var arc = svgEl("circle", { cx: 18, cy: 18, r: 15.9155, fill: "none", stroke: "#34d399", "stroke-width": 3.4, "stroke-linecap": "round",
+      "stroke-dasharray": "0 100", transform: "rotate(-90 18 18)", "class": "ps-arc" });
+    ringSvg.appendChild(arc);
+    var pct = el("b", "", "0%");
+    ringBox.appendChild(ringSvg); ringBox.appendChild(pct);
+    head.appendChild(left); head.appendChild(ringBox);
+
+    // tabs
+    var tabs = el("div", "ps-tabs"), panes = el("div", "ps-panes"), T = {};
+    tabs.setAttribute("role", "tablist");
+    [["ajanlar", "users", "tabAgents"], ["akis", "pulse", "tabFeed"], ["konsol", "terminal", "tabConsole"]].forEach(function (d) {
+      var btn = el("button", "ps-tab"), badge = el("i", "ps-badge"), pane = d[0] === "konsol" ? null : el("div", "ps-pane");
+      btn.type = "button"; btn.setAttribute("role", "tab");
+      btn.appendChild(icon(d[1], 16)); btn.appendChild(el("span", "", t(d[2]))); btn.appendChild(badge);
+      badge.hidden = true;
+      btn.addEventListener("click", function () { if (d[0] === "konsol") openConsole(); else setTab(d[0]); });
+      tabs.appendChild(btn);
+      if (pane) panes.appendChild(pane);
+      T[d[0]] = { btn: btn, pane: pane, badge: badge };
     });
-    var form = el("form", "ag-cmd"), input = el("input"), send = el("button", "", t("send"));
+
+    // pane 1: roster, pane 2: timeline
+    var roster = el("div", "rs"), timeline = el("ul", "tl-list");
+    T.ajanlar.pane.appendChild(roster);
+    T.akis.pane.appendChild(timeline);
+
+    // pane 3: console
+    var log = el("div", "cs-log"), empty = el("div", "cs-empty"), typing = el("div", "cs-msg bot cs-typing"), chips = el("div", "cs-chips");
+    empty.appendChild(icon("terminal", 26)); empty.appendChild(el("p", "", t("hintConsole")));
+    typing.hidden = true; typing.appendChild(el("i")); typing.appendChild(el("i")); typing.appendChild(el("i"));
+    log.appendChild(empty); log.appendChild(typing);
+    var form = el("form", "cs-bar"), input = el("input"), send = el("button", "cs-send");
     input.type = "text"; input.maxLength = 2000; input.placeholder = t("placeholder"); input.autocomplete = "off";
     input.setAttribute("autocapitalize", "off"); input.setAttribute("autocorrect", "off"); input.spellcheck = false;
-    send.type = "submit";
+    send.type = "submit"; send.setAttribute("aria-label", t("send")); send.appendChild(icon("send", 18));
+    CHIPS.forEach(function (c) {
+      var b = el("button", "cs-chip"); b.type = "button";
+      b.appendChild(icon(c[0], 14)); b.appendChild(el("span", "", t(c[1])));
+      b.addEventListener("click", function () { if (c[3]) { input.value = c[2]; input.focus(); } else submit(c[2]); });
+      chips.appendChild(b);
+    });
     form.appendChild(input); form.appendChild(send);
     form.addEventListener("submit", function (e) { e.preventDefault(); submit(input.value); });
-    [top, spend, bar, meta, feedHead, feed, log, chips, form].forEach(function (n) { side.appendChild(n); });
+    // the console layer: header, log, shortcuts and the input, over the whole screen
+    var ov = el("div", "cs-overlay"), backdrop = el("div", "cs-backdrop"), frame = el("section", "cs-frame"), chead = el("header", "cs-head");
+    var cav = el("span", "cs-av"), ctitles = el("div", "cs-titles"), cclose = el("button", "cs-close", "×");
+    cav.appendChild(robot("konsol", "work", "#38bdf8", 34));
+    ctitles.appendChild(el("strong", "", t("tabConsole"))); ctitles.appendChild(el("small", "", t("consoleSub")));
+    cclose.type = "button"; cclose.setAttribute("aria-label", t("close"));
+    cclose.addEventListener("click", closeConsole);
+    frame.setAttribute("role", "dialog"); frame.setAttribute("aria-label", t("tabConsole"));
+    chead.appendChild(cav); chead.appendChild(ctitles); chead.appendChild(cclose);
+    frame.appendChild(chead); frame.appendChild(log); frame.appendChild(chips); frame.appendChild(form);
+    backdrop.addEventListener("click", closeConsole);
+    ov.appendChild(backdrop); ov.appendChild(frame); ov.hidden = true;
+    document.body.appendChild(ov);
+    // iOS scrolls the page when the keyboard opens; the sheet follows the visible viewport instead
+    function onViewport() { if (ST.consoleOpen) { fitConsole(); window.scrollTo(0, 0); } }
+    if (window.visualViewport) { window.visualViewport.addEventListener("resize", onViewport); window.visualViewport.addEventListener("scroll", onViewport); }
+    window.addEventListener("resize", onViewport);
+    input.addEventListener("focus", function () { setTimeout(onViewport, 250); });
+
+    side.appendChild(head); side.appendChild(tabs); side.appendChild(panes);
     wrap.appendChild(stage); wrap.appendChild(side); root.appendChild(wrap);
     ST.canvas = canvas; ST.ctx = canvas.getContext("2d");
-    ST.refs = { dot: dot, status: status, spend: spend, bar: bar, meta: meta, feed: feed, log: log, card: card, input: input };
+    ST.refs = { dot: dot, status: status, sub: sub, spend: spend, limit: limit, meta: meta, arc: arc, pct: pct, roster: roster, timeline: timeline,
+      log: log, empty: empty, typing: typing, tabs: T, card: card, input: input, back: back, ov: ov, frame: frame };
+    setTab(ST.tab);
     canvas.addEventListener("click", function (e) {
       var r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, hit = "";
       for (var i = ST.hits.length - 1; i >= 0; i--) {
         var h = ST.hits[i];
         if (x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h) { hit = h.id; break; }
       }
-      ST.selected = hit === ST.selected ? "" : hit;
-      renderCard(); draw(Date.now());
+      select(hit === ST.selected ? "" : hit);
+    });
+    document.addEventListener("keydown", function (e) {
+      if (e.key !== "Escape") return;
+      if (ST.consoleOpen) closeConsole(); else if (ST.selected && ST.active) deselect();
     });
     if (window.ResizeObserver) new ResizeObserver(resize).observe(stage);
     window.addEventListener("resize", resize);
     resize();
     renderPanel();
   }
+
+  // Selecting an agent starts the camera move; the clock is reset so the first step is gentle, not a jump.
+  function select(id) {
+    ST.selected = id || "";
+    ST.camT = Date.now();
+    markRoster(); renderCard(); draw(Date.now()); schedule();
+  }
+  function deselect() { select(""); }
 
   function update(snap) {
     ST.snap = snap || null;
@@ -657,10 +1050,14 @@
     for (var i = n; i < list.length; i++) logLine("bot", String(list[i]));
     ST.shown[key] = list.length;
     if (msg.error) logLine("err", msg.error === "timeout" ? t("timeout") : t("unavailable"));
+    if (msg.done || msg.error) ST.pendingN = Math.max(0, ST.pendingN - 1);
+    setTyping(ST.pendingN > 0);
+    if ((list.length > n || msg.error) && !ST.consoleOpen) ST.refs.tabs.konsol.badge.hidden = false;   // an answer arrived while the console is closed
   }
 
   function setActive(on) {
     ST.active = !!on;
+    if (!on) closeConsole();   // leaving the Agents screen closes the layer too
     if (ST.active) { resize(); draw(Date.now()); schedule(); } else if (ST.raf) { cancelAnimationFrame(ST.raf); ST.raf = 0; }
   }
   function setLang(l) { lang = l === "tr" ? "tr" : "en"; }

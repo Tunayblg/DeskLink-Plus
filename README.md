@@ -39,10 +39,34 @@ Plus is a snapshot and does not automatically follow later DeskLink releases.
 
 ### What the Agents tab shows
 
-- Rooms with desks: an agent sleeps when idle, types when a job runs, and looks worried when something failed.
+- Rooms with desks: an agent sleeps when idle, types when a job runs, and looks worried when something failed. While it works,
+  its speech bubble says what it is doing (searching, reading, ...).
+- **A camera:** tap an agent, on the picture or in the list, and the camera glides to that agent's office while the others
+  darken like a spotlight. Tap again, the back button or Esc flies out. On a phone the info card becomes a thin strip so the
+  office keeps the whole screen.
+- **A modern side panel** with the day's spending as a ring and three tabs: *Agents* (a live roster that mirrors the office:
+  tap a row to fly to that agent), *Activity* (a timeline of what the agents did) and *Console* (chat bubbles, a typing
+  indicator and quick actions for the commands you use most).
+- **Every agent is a little console robot** with its own colour, face and accessory (a bow tie, headphones, glasses, a cap, a
+  flower). Its face follows its state: asleep, working, failed or not ready yet.
+
+  <img src="docs/images/agent-robots.jpg" alt="The five agent robots in four states" width="80%">
+
 - Each agent's model, runs, tokens and cost today, with a bar against its daily limit.
-- A live activity feed and a command box. The phone shows the same screen as the PC dashboard.
+- The phone shows the same screen as the PC dashboard, in landscape or portrait.
+- **The console opens as its own layer** in front of the whole screen: full screen on a phone, a centred card on the PC. It
+  follows the on-screen keyboard, so the page never jumps while you type. Close it with the × button, Esc or a tap outside.
 - Day and night windows, a clock that shows the real time, and small details that make it feel like a place.
+
+#### On the phone
+
+<table>
+  <tr>
+    <td width="40%"><img src="docs/images/phone-agents-landscape.jpg" alt="Agents tab on the phone, landscape"><br><b>Landscape:</b> the whole office, with the roster on the right</td>
+    <td width="40%"><img src="docs/images/phone-agents-focus.jpg" alt="Camera focused on one agent"><br><b>Tap an agent</b> and the camera flies to its room</td>
+    <td width="20%"><img src="docs/images/phone-agents-console.jpg" alt="Full-screen console on the phone"><br><b>Console:</b> full screen, one hand</td>
+  </tr>
+</table>
 
 ---
 
