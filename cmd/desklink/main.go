@@ -94,6 +94,16 @@ func main() {
 	} else if ag != nil {
 		app.Agents = ag
 		log.Printf("agents: connected to the agent company at %s", "this PC")
+		if ag.Owned() {
+			// The company lives only while DeskLink runs: started here, stopped on quit (below).
+			go func() {
+				sctx, scancel := context.WithTimeout(context.Background(), 20*time.Second)
+				defer scancel()
+				if err := ag.Start(sctx); err != nil {
+					log.Printf("agents: could not start the agent company: %v", err)
+				}
+			}()
+		}
 	}
 	app.LogRequests = *debug
 	app.ChooseProgram = func() (string, bool) { return desktop.ChooseProgram("Choose a program") }
@@ -167,6 +177,13 @@ func main() {
 	shutdown, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	srv.Shutdown(shutdown)
+	if app.Agents != nil && app.Agents.Owned() {
+		stopCtx, stopCancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer stopCancel()
+		if err := app.Agents.Stop(stopCtx); err != nil {
+			log.Printf("agents: could not stop the agent company: %v", err)
+		}
+	}
 }
 
 // isDeskLink reports whether a DeskLink server answers on port.

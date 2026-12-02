@@ -16,6 +16,8 @@ exactly like the original.
    Optionally set `dir` to the agent company's folder (the one with `ana.py`). Then the panels get a **Start / Stop** button, so
    you can switch the company off from the phone to free RAM and wake it again later. Start runs a fixed command
    (`pythonw ana.py` in that folder); Stop calls `POST /api/kapat`. Nothing a phone sends reaches the command line.
+   With `"autostart": true` (and `dir`) DeskLink owns the company: it starts it when DeskLink starts and stops it when DeskLink
+   quits, so nothing runs (and no memory is used) while DeskLink is closed. Do not also start the company with Windows.
 3. Restart DeskLink. The tab shows on phones once they reconnect (it can be hidden in the phone's settings).
 
 ## What goes over the wire

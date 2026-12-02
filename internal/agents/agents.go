@@ -44,6 +44,9 @@ type Config struct {
 	// Dir is the agent company's folder (the one with ana.py). Optional: with it
 	// the panels can start the company when it is off. Stopping needs no folder.
 	Dir string `json:"dir"`
+	// AutoStart ties the company to DeskLink: it is started when DeskLink starts and stopped when DeskLink quits, so it
+	// uses no memory while DeskLink is closed. Needs Dir.
+	AutoStart bool `json:"autostart"`
 }
 
 // Client talks to the agent company's local API.
@@ -51,6 +54,7 @@ type Client struct {
 	base    *url.URL
 	envFile string
 	dir     string
+	auto    bool
 	hc      *http.Client
 
 	mu  sync.Mutex
@@ -95,7 +99,7 @@ func New(c Config) (*Client, error) {
 	if c.EnvFile == "" {
 		return nil, errors.New("agents.json: env_file is required (the agent company's .env)")
 	}
-	cl := &Client{base: u, envFile: c.EnvFile, dir: c.Dir, hc: &http.Client{Timeout: 10 * time.Second}}
+	cl := &Client{base: u, envFile: c.EnvFile, dir: c.Dir, auto: c.AutoStart && c.Dir != "", hc: &http.Client{Timeout: 10 * time.Second}}
 	if _, err := cl.readKey(); err != nil {
 		return nil, err
 	}
@@ -228,6 +232,9 @@ func (c *Client) Snapshot(ctx context.Context) Snapshot {
 	}
 	return Snapshot{OK: true, Power: true, Overview: ov, Events: ev}
 }
+
+// Owned reports whether DeskLink starts and stops the company with itself (agents.json "autostart").
+func (c *Client) Owned() bool { return c.auto }
 
 // CanStart reports whether a folder is set, so the company can be started.
 func (c *Client) CanStart() bool { return c.dir != "" }

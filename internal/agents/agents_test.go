@@ -176,3 +176,20 @@ func TestOfflineSnapshotOffersPowerOnlyWithDir(t *testing.T) {
 		t.Fatal("power must show only when dir is set")
 	}
 }
+
+func TestOwnedNeedsAutostartAndDir(t *testing.T) {
+	env := envFile(t, "k")
+	for _, tc := range []struct {
+		auto bool
+		dir  string
+		want bool
+	}{{true, "x", true}, {true, "", false}, {false, "x", false}} {
+		c, err := New(Config{Enabled: true, URL: "http://127.0.0.1:1", EnvFile: env, Dir: tc.dir, AutoStart: tc.auto})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.Owned() != tc.want {
+			t.Fatalf("autostart=%v dir=%q: Owned=%v", tc.auto, tc.dir, c.Owned())
+		}
+	}
+}
